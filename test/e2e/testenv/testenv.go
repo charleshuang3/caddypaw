@@ -54,8 +54,10 @@ import (
 type Option func(*options)
 
 type options struct {
-	whitelist       []string
-	customWhitelist bool
+	whitelist         []string
+	customWhitelist   bool
+	passkey           oidc.PasskeyConfig
+	allowPasskeyLogin bool
 }
 
 // WithWhitelist overrides the default whitelist ([]string{"127.0.0.1"}) on the authn firewall.
@@ -68,6 +70,22 @@ func WithWhitelist(wl []string) Option {
 			o.whitelist = nil
 		}
 		o.customWhitelist = true
+	}
+}
+
+// WithPasskey configures WebAuthn Relying Party settings on the authn OIDC server.
+// Callers should set explicit RPID and RPOrigins because the default testenv
+// issuer uses an IP address, which WebAuthn rejects as an RP ID.
+func WithPasskey(cfg oidc.PasskeyConfig) Option {
+	return func(o *options) {
+		o.passkey = cfg
+	}
+}
+
+// WithAllowPasskeyLogin controls whether the seeded E2E OIDC client allows passkey login.
+func WithAllowPasskeyLogin(allow bool) Option {
+	return func(o *options) {
+		o.allowPasskeyLogin = allow
 	}
 }
 
@@ -159,13 +177,13 @@ func New(t *testing.T, opts ...Option) *Cluster {
 	t.Cleanup(c.Upstream.srv.Close)
 
 	// 2. Authn servers + seeded data.
-	c.startAuthn(wl)
-	c.seed()
+	c.startAuthn(wl, opt.passkey)
+	c.seed(opt.allowPasskeyLogin)
 
 	return c
 }
 
-func (c *Cluster) startAuthn(whitelist []string) {
+func (c *Cluster) startAuthn(whitelist []string, passkey oidc.PasskeyConfig) {
 	t := c.t
 	t.Helper()
 
@@ -182,6 +200,7 @@ func (c *Cluster) startAuthn(whitelist []string) {
 			Title:         "e2e-authn",
 			PrivateKeyPEM: authntestdata.PrivateKeyPEM,
 			Issuer:        "http://127.0.0.1/oauth2", // replaced below
+			Passkey:       passkey,
 		},
 		DB: gormw.Config{},
 		Firewall: fwhandler.FirewallConfig{
@@ -234,7 +253,7 @@ func (c *Cluster) startAuthn(whitelist []string) {
 	c.FirewallURL = c.fwSrv.URL
 }
 
-func (c *Cluster) seed() {
+func (c *Cluster) seed(allowPasskeyLogin bool) {
 	t := c.t
 	t.Helper()
 
@@ -257,6 +276,7 @@ func (c *Cluster) seed() {
 		AllowedScopes:      "openid profile email offline_access",
 		RedirectURIPrefixs: "http://127.0.0.1,http://localhost",
 		AllowPasswordLogin: true,
+		AllowPasskeyLogin:  allowPasskeyLogin,
 		AccessTokenTTL:     3600,
 		RefreshTokenTTL:    86400,
 	}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/charleshuang3/caddypaw/pkg/authn/gormw"
 	middleware "github.com/charleshuang3/caddypaw/pkg/authn/handlers/firewall"
+	"github.com/charleshuang3/caddypaw/pkg/authn/handlers/oidc/passkeytest"
 	"github.com/charleshuang3/caddypaw/pkg/authn/models"
 	"github.com/charleshuang3/caddypaw/pkg/authn/storage"
 	"github.com/charleshuang3/caddypaw/pkg/authn/testdata"
@@ -84,7 +85,7 @@ func postJSON(t *testing.T, router *gin.Engine, path string, body any) *httptest
 	return w
 }
 
-func seedPasskeyFixture(t *testing.T, provider *OpenIDProvider, db *gormw.DB, allowPasskey bool) (*models.Client, *models.User, *softAuthenticator, string) {
+func seedPasskeyFixture(t *testing.T, provider *OpenIDProvider, db *gormw.DB, allowPasskey bool) (*models.Client, *models.User, *passkeytest.Authenticator, string) {
 	t.Helper()
 
 	client := &models.Client{
@@ -109,8 +110,9 @@ func seedPasskeyFixture(t *testing.T, provider *OpenIDProvider, db *gormw.DB, al
 	userHandle, err := base64.RawURLEncoding.DecodeString(userHandleB64)
 	require.NoError(t, err)
 
-	auth := newSoftAuthenticator(t, testPasskeyRPID, testPasskeyOrigin, userHandle)
-	require.NoError(t, storage.CreatePasskeyCredential(db, auth.credentialModel(user.ID, "Alice Key")))
+	auth := passkeytest.NewAuthenticator(testPasskeyRPID, testPasskeyOrigin)
+	auth.UserHandle = userHandle
+	require.NoError(t, storage.CreatePasskeyCredential(db, auth.CredentialModel(user.ID, "Alice Key")))
 
 	state := "passkey-state-1"
 	provider.authStateStorage.Set(state, &storage.AuthState{
@@ -151,7 +153,7 @@ func TestPasskeyLogin_HappyPathAndReplayPrevention(t *testing.T) {
 	assert.True(t, ok)
 
 	// 2. Sign assertion and finish.
-	assertion := auth.signAssertion(t, beginBody.PublicKey.Challenge, true)
+	assertion := auth.SignAssertion(t, beginBody.PublicKey.Challenge, true)
 	finishRes := postJSON(t, router, "/user/passkey/login/finish", map[string]any{
 		"session_id": beginBody.SessionID,
 		"state":      state,
@@ -177,7 +179,7 @@ func TestPasskeyLogin_HappyPathAndReplayPrevention(t *testing.T) {
 	assert.Equal(t, "nonce-1", authCode.Nonce)
 
 	// Credential SignCount and LastUsedAt must be updated.
-	credIDB64 := base64.RawURLEncoding.EncodeToString(auth.credentialID)
+	credIDB64 := base64.RawURLEncoding.EncodeToString(auth.CredentialID)
 	stored, err := storage.GetPasskeyCredentialByID(db, credIDB64)
 	require.NoError(t, err)
 	assert.Equal(t, uint32(1), stored.SignCount)
@@ -213,8 +215,9 @@ func TestPasskeyLogin_UnknownCredentialReturns404(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(beginRes.Body.Bytes(), &beginBody))
 
-	unknownAuth := newSoftAuthenticator(t, testPasskeyRPID, testPasskeyOrigin, []byte("unknown-user"))
-	assertion := unknownAuth.signAssertion(t, beginBody.PublicKey.Challenge, true)
+	unknownAuth := passkeytest.NewAuthenticator(testPasskeyRPID, testPasskeyOrigin)
+	unknownAuth.UserHandle = []byte("unknown-user")
+	assertion := unknownAuth.SignAssertion(t, beginBody.PublicKey.Challenge, true)
 
 	finishRes := postJSON(t, router, "/user/passkey/login/finish", map[string]any{
 		"session_id": beginBody.SessionID,
@@ -256,7 +259,7 @@ func TestPasskeyLogin_ErrorCases(t *testing.T) {
 	t.Run("invalid session on finish", func(t *testing.T) {
 		provider, db, router, hrec := setupPasskeyTestProvider(t, true)
 		_, _, auth, state := seedPasskeyFixture(t, provider, db, true)
-		assertion := auth.signAssertion(t, "fake", true)
+		assertion := auth.SignAssertion(t, "fake", true)
 		res := postJSON(t, router, "/user/passkey/login/finish", map[string]any{
 			"session_id": "no-such-session",
 			"state":      state,
@@ -280,7 +283,7 @@ func TestPasskeyLogin_ErrorCases(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(beginRes.Body.Bytes(), &beginBody))
 
-		assertion := auth.signAssertion(t, beginBody.PublicKey.Challenge, true)
+		assertion := auth.SignAssertion(t, beginBody.PublicKey.Challenge, true)
 		res := postJSON(t, router, "/user/passkey/login/finish", map[string]any{
 			"session_id": beginBody.SessionID,
 			"state":      "different-state",
@@ -305,7 +308,7 @@ func TestPasskeyLogin_ErrorCases(t *testing.T) {
 		require.NoError(t, json.Unmarshal(beginRes.Body.Bytes(), &beginBody))
 
 		// Sign with a wrong challenge so verification fails.
-		assertion := auth.signAssertion(t, "d3JvbmctY2hhbGxlbmdl", true)
+		assertion := auth.SignAssertion(t, "d3JvbmctY2hhbGxlbmdl", true)
 		res := postJSON(t, router, "/user/passkey/login/finish", map[string]any{
 			"session_id": beginBody.SessionID,
 			"state":      state,
@@ -329,7 +332,7 @@ func TestPasskeyLogin_ErrorCases(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(retryBegin.Body.Bytes(), &retryBeginBody))
 
-		validAssertion := auth.signAssertion(t, retryBeginBody.PublicKey.Challenge, true)
+		validAssertion := auth.SignAssertion(t, retryBeginBody.PublicKey.Challenge, true)
 		retryFinish := postJSON(t, router, "/user/passkey/login/finish", map[string]any{
 			"session_id": retryBeginBody.SessionID,
 			"state":      state,
@@ -356,7 +359,7 @@ func TestPasskeyLogin_ErrorCases(t *testing.T) {
 		// Flip AllowPasskeyLogin to false in DB after begin.
 		require.NoError(t, db.Model(client).Update("allow_passkey_login", false).Error)
 
-		assertion := auth.signAssertion(t, beginBody.PublicKey.Challenge, true)
+		assertion := auth.SignAssertion(t, beginBody.PublicKey.Challenge, true)
 		res := postJSON(t, router, "/user/passkey/login/finish", map[string]any{
 			"session_id": beginBody.SessionID,
 			"state":      state,
@@ -389,7 +392,7 @@ func TestPasskeyLogin_ErrorCases(t *testing.T) {
 
 				require.NoError(t, db.Model(user).Update("passkey_user_id", tc.userID).Error)
 
-				assertion := auth.signAssertion(t, beginBody.PublicKey.Challenge, true)
+				assertion := auth.SignAssertion(t, beginBody.PublicKey.Challenge, true)
 				res := postJSON(t, router, "/user/passkey/login/finish", map[string]any{
 					"session_id": beginBody.SessionID,
 					"state":      state,

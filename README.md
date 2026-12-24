@@ -84,6 +84,10 @@ Covered scenarios:
 - **OWASP CRS 4.x inspection**: verifies embedded OWASP CRS rule loading
   (`@coraza.conf-recommended`, `@crs-setup.conf.example`, `@owasp_crs/*.conf`)
   and detection of common attacks (e.g. SQL injection).
+- **Passkey (WebAuthn) OIDC login & WAF compatibility**: registers a passkey
+  at `/user/passkeys`, completes a discoverable WebAuthn OIDC login through
+  `paw_waf { preset default }` (OWASP CRS 4.x), and exchanges the callback code
+  through `paw_auth` to reach the protected upstream.
 
 The suite reuses the fixtures owned by each package: the GeoLite2 test
 databases from `pkg/firewall/ipgeo/test-data` and the RSA test key pair from
@@ -344,6 +348,45 @@ When a WAF rule triggers an interruption:
 1. CaddyPAW immediately blocks the request with HTTP 403 (or the configured status code).
 2. The client IP and triggered rule ID (`reason=waf:<rule_id>`) are reported asynchronously to the Authn server's `/logerr` endpoint.
 3. The Authn sliding-window rate limiter records the violation and automatically issues a firewall ban (via RouterOS, OPNsense, pfSense, or memory provider) once the error threshold is exceeded.
+
+## Passkey (WebAuthn) Support
+
+`pkg/authn` supports passwordless login via Passkeys (WebAuthn) for OIDC
+clients. No special configuration is required in `pkg/caddypaw` beyond serving
+over HTTPS (required by browsers for WebAuthn outside `localhost`) and enabling
+the per-client flag.
+
+### Relying Party Configuration
+
+By default, WebAuthn Relying Party settings are derived automatically from
+`oidc.issuer` (host as `rp_id`, scheme+host as `rp_origins`, and `oidc.title`
+as `rp_display_name`). If the issuer hostname is empty, an IP address, or not a
+valid WebAuthn RP ID, passkey support is automatically disabled.
+
+To override the derived values, set the optional `oidc.passkey` block in the
+authn config:
+
+```yaml
+oidc:
+  issuer: https://auth.example.com/oauth2
+  title: My Auth
+  passkey:
+    rp_id: example.com
+    rp_display_name: My Auth
+    rp_origins:
+      - https://auth.example.com
+```
+
+### Enabling Per Client
+
+Passkey login is controlled per OIDC client via the `allow_passkey_login` column
+on the `clients` table (defaults to `false`). `AutoMigrate` adds the column
+automatically on startup.
+
+### Self-Service Management
+
+Users can register, rename, and delete passkeys at `/user/passkeys`. Access is
+gated by password login, an existing passkey, or Google SSO (when configured).
 
 ## Installation
 

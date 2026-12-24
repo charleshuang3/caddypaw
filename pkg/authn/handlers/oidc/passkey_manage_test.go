@@ -17,6 +17,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/charleshuang3/caddypaw/pkg/authn/gormw"
+	"github.com/charleshuang3/caddypaw/pkg/authn/handlers/oidc/passkeytest"
 	"github.com/charleshuang3/caddypaw/pkg/authn/models"
 	"github.com/charleshuang3/caddypaw/pkg/authn/storage"
 )
@@ -203,10 +204,11 @@ func TestHandlePasskeysAuth_DiscoverableLoginAndUnknownCredential(t *testing.T) 
 	assert.Equal(t, testPasskeyRPID, beginResp.PublicKey.RPID)
 
 	// Unknown credential returns 404
-	unknownAuth := newSoftAuthenticator(t, testPasskeyRPID, testPasskeyOrigin, auth.userHandle)
+	unknownAuth := passkeytest.NewAuthenticator(testPasskeyRPID, testPasskeyOrigin)
+	unknownAuth.UserHandle = auth.UserHandle
 	unknownW := postJSON(t, router, "/user/passkeys/auth/finish", gin.H{
 		"session_id": beginResp.SessionID,
-		"credential": unknownAuth.signAssertion(t, beginResp.PublicKey.Challenge, true),
+		"credential": unknownAuth.SignAssertion(t, beginResp.PublicKey.Challenge, true),
 	})
 	assert.Equal(t, http.StatusNotFound, unknownW.Code)
 	assert.Contains(t, unknownW.Body.String(), "credential not found")
@@ -218,7 +220,7 @@ func TestHandlePasskeysAuth_DiscoverableLoginAndUnknownCredential(t *testing.T) 
 
 	finishW := postJSON(t, router, "/user/passkeys/auth/finish", gin.H{
 		"session_id": beginResp.SessionID,
-		"credential": auth.signAssertion(t, beginResp.PublicKey.Challenge, true),
+		"credential": auth.SignAssertion(t, beginResp.PublicKey.Challenge, true),
 	})
 	require.Equal(t, http.StatusOK, finishW.Code)
 	assert.Contains(t, finishW.Body.String(), `"/user/passkeys"`)
@@ -296,19 +298,20 @@ func TestHandlePasskeysCSRFAndCRUDAndIsolation(t *testing.T) {
 
 	userHandle, err := base64.RawURLEncoding.DecodeString(regBeginResp.PublicKey.User.ID)
 	require.NoError(t, err)
-	auth := newSoftAuthenticator(t, testPasskeyRPID, testPasskeyOrigin, userHandle)
+	auth := passkeytest.NewAuthenticator(testPasskeyRPID, testPasskeyOrigin)
+	auth.UserHandle = userHandle
 
 	// Registration finish
 	regFinishW := doAuthJSON(http.MethodPost, "/user/passkeys/api/register/finish", aliceCookie, aliceCSRF, gin.H{
 		"session_id": regBeginResp.SessionID,
 		"name":       "My Laptop",
-		"credential": auth.createAttestation(t, regBeginResp.PublicKey.Challenge),
+		"credential": auth.CreateAttestation(t, regBeginResp.PublicKey.Challenge),
 	})
 	require.Equal(t, http.StatusCreated, regFinishW.Code)
 	var created passkeyCredentialDTO
 	require.NoError(t, json.Unmarshal(regFinishW.Body.Bytes(), &created))
 	assert.Equal(t, "My Laptop", created.Name)
-	assert.Equal(t, base64.RawURLEncoding.EncodeToString(auth.credentialID), created.ID)
+	assert.Equal(t, base64.RawURLEncoding.EncodeToString(auth.CredentialID), created.ID)
 
 	// List credentials
 	listW := doAuthJSON(http.MethodGet, "/user/passkeys/api/credentials", aliceCookie, "", nil)
