@@ -63,7 +63,7 @@ func (o *OpenIDProvider) handleLogin(c *gin.Context) {
 	o.successfulLogin(params.State, authState, user, c)
 }
 
-func (o *OpenIDProvider) successfulLogin(state string, authState *storage.AuthState, user *models.User, c *gin.Context) {
+func (o *OpenIDProvider) issueAuthCodeRedirectURL(state string, authState *storage.AuthState, user *models.User) string {
 	// 1. Generate an authorization code using UUID
 	authCode := uuid.New().String()
 
@@ -76,10 +76,13 @@ func (o *OpenIDProvider) successfulLogin(state string, authState *storage.AuthSt
 		Nonce:       authState.Nonce,
 	})
 
-	// 3. Redirect the user to authState.RedirectURI with the authorization code and state
+	// 3. Return the redirect URL with the authorization code and state
 	// client on RedirectURI can use the state to redirect to other URL
-	redirectURL := authState.RedirectURI + "?code=" + authCode + "&state=" + state
-	c.Redirect(http.StatusFound, redirectURL)
+	return authState.RedirectURI + "?code=" + authCode + "&state=" + state
+}
+
+func (o *OpenIDProvider) successfulLogin(state string, authState *storage.AuthState, user *models.User, c *gin.Context) {
+	c.Redirect(http.StatusFound, o.issueAuthCodeRedirectURL(state, authState, user))
 }
 
 var (

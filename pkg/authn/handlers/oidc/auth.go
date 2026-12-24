@@ -154,9 +154,10 @@ func (o *OpenIDProvider) handleAuthorize(c *gin.Context) {
 	})
 
 	googleLoginURL := o.config.SSO.Google.oauth2Config().AuthCodeURL(params.State)
+	allowPasskey := client.AllowPasskeyLogin && o.webAuthn != nil
 
 	// for google login only, we can skip the login page and redirect to google login.
-	if client.AllowGoogleLogin && !client.AllowPasswordLogin {
+	if client.AllowGoogleLogin && !client.AllowPasswordLogin && !allowPasskey {
 		c.Redirect(http.StatusFound, googleLoginURL)
 		return
 	}
@@ -166,6 +167,7 @@ func (o *OpenIDProvider) handleAuthorize(c *gin.Context) {
 		Title:              o.config.Title,
 		AllowPasswordLogin: client.AllowPasswordLogin,
 		AllowGoogleLogin:   client.AllowGoogleLogin,
+		AllowPasskeyLogin:  allowPasskey,
 		State:              params.State,
 		GoogleLoginURL:     googleLoginURL,
 	}); err != nil {
@@ -185,6 +187,8 @@ type LoginPageData struct {
 	Title              string
 	AllowPasswordLogin bool
 	AllowGoogleLogin   bool
+	AllowPasskeyLogin  bool
+	ShowManagePasskeys bool
 	State              string
 	GoogleLoginURL     string
 }
@@ -193,7 +197,7 @@ type LoginPageData struct {
 // when adding a new login method.
 func (d *LoginPageData) LoginMethodCount() int {
 	n := 0
-	for _, allowed := range []bool{d.AllowPasswordLogin, d.AllowGoogleLogin} {
+	for _, allowed := range []bool{d.AllowPasswordLogin, d.AllowGoogleLogin, d.AllowPasskeyLogin} {
 		if allowed {
 			n++
 		}

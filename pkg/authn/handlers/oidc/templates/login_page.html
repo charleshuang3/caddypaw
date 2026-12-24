@@ -112,6 +112,44 @@
             border-color: #bbb;
         }
 
+        /* Passkey Login Button Styling */
+        .passkey-login-button {
+            width: 100%;
+            padding: 12px;
+            background-color: #343a40;
+            color: #ffffff;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 1.1em;
+            transition: background-color 0.3s ease;
+            box-sizing: border-box;
+        }
+
+        .passkey-login-button:hover {
+            background-color: #23272b;
+        }
+
+        .error-message {
+            margin-top: 12px;
+            color: #c82333;
+            font-size: 0.9em;
+            text-align: center;
+        }
+
+        .manage-passkeys-link {
+            display: inline-block;
+            margin-top: 18px;
+            color: #6c757d;
+            font-size: 0.85em;
+            text-decoration: none;
+        }
+
+        .manage-passkeys-link:hover {
+            text-decoration: underline;
+            color: #495057;
+        }
+
         /* Responsive Adjustments */
         @media (max-width: 480px) {
             .login-container {
@@ -125,7 +163,8 @@
             input[type="text"],
             input[type="password"],
             button,
-            .google-login-button {
+            .google-login-button,
+            .passkey-login-button {
                 padding: 10px;
                 font-size: 1em;
             }
@@ -182,13 +221,13 @@
 
 <body>
     <div class="login-container">
-        <h2>{{.Title}}</h2>
+        <h2 id="loginTitle">{{.Title}}</h2>
         <div id="loginChoices">
         {{if .AllowPasswordLogin}}
         <form id="loginForm" action="/user/login" method="post" data-login-method="password">
             <div class="form-group">
                 <label for="username">Username</label>
-                <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+                <input type="text" id="username" name="username" autocomplete="{{if .AllowPasskeyLogin}}username webauthn{{else}}username{{end}}"{{if .AllowPasskeyLogin}} autofocus aria-describedby="loginTitle"{{end}} autocapitalize="none" autocorrect="off" spellcheck="false" required>
             </div>
             <div class="form-group">
                 <label for="password">Password</label>
@@ -202,8 +241,17 @@
         <a href="/user/register?state={{.State}}" class="register-button">Register</a>
         {{end}}
 
-        {{if and .AllowPasswordLogin .AllowGoogleLogin}}
-        <div class="or-divider">- OR -</div>
+        {{if and .AllowPasswordLogin .AllowPasskeyLogin}}
+        <div class="or-divider" id="passkeyDivider">- OR -</div>
+        {{end}}
+
+        {{if .AllowPasskeyLogin}}
+        <button type="button" id="passkeyLoginBtn" class="passkey-login-button" data-login-method="passkey">Sign in with Passkey</button>
+        <div id="passkeyError" class="error-message" role="alert" hidden></div>
+        {{end}}
+
+        {{if and .AllowGoogleLogin (or .AllowPasswordLogin .AllowPasskeyLogin)}}
+        <div class="or-divider"{{if .AllowPasskeyLogin}} id="passkeyGoogleDivider"{{end}}>- OR -</div>
         {{end}}
 
         {{if .AllowGoogleLogin}}
@@ -226,6 +274,10 @@
             <a href="#" id="chooseAnother">Choose another sign-in method</a>
         </div>
         {{end}}
+
+        {{if .ShowManagePasskeys}}
+        <a href="/user/passkeys" class="manage-passkeys-link">Manage Passkeys</a>
+        {{end}}
     </div>
 
     {{if .AllowPasswordLogin}}
@@ -243,14 +295,252 @@
     </script>
     {{end}}
 
+    {{if .AllowPasskeyLogin}}
+    <script>
+        (function () {
+            var state = '{{.State}}';
+            var btn = document.getElementById('passkeyLoginBtn');
+            var errBox = document.getElementById('passkeyError');
+            var passkeyDivider = document.getElementById('passkeyDivider');
+            var passkeyGoogleDivider = document.getElementById('passkeyGoogleDivider');
+            var usernameInput = document.getElementById('username');
+            var autofillAbortController = null;
+            var modalAbortController = null;
+            var conditionalSupported = false;
+
+            function showError(msg) {
+                if (!errBox) { return; }
+                errBox.textContent = msg;
+                errBox.hidden = !msg;
+            }
+
+            function hidePasskeyUI() {
+                if (btn) { btn.hidden = true; }
+                if (errBox) { errBox.hidden = true; }
+                var manageLink = document.querySelector('.manage-passkeys-link');
+                if (manageLink) { manageLink.hidden = true; }
+                if (passkeyDivider) {
+                    passkeyDivider.hidden = true;
+                } else if (passkeyGoogleDivider) {
+                    passkeyGoogleDivider.hidden = true;
+                }
+            }
+
+            if (!window.PublicKeyCredential || !navigator.credentials || !navigator.credentials.get) {
+                hidePasskeyUI();
+                return;
+            }
+
+            function base64urlToBuffer(b64u) {
+                var padLen = (4 - (b64u.length % 4)) % 4;
+                var b64 = b64u.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat(padLen);
+                var bin = window.atob(b64);
+                var bytes = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) {
+                    bytes[i] = bin.charCodeAt(i);
+                }
+                return bytes.buffer;
+            }
+
+            function bufferToBase64url(buf) {
+                var bytes = new Uint8Array(buf);
+                var bin = '';
+                for (var i = 0; i < bytes.byteLength; i++) {
+                    bin += String.fromCharCode(bytes[i]);
+                }
+                return window.btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            }
+
+            function parseRequestOptions(publicKey) {
+                if (typeof PublicKeyCredential.parseRequestOptionsFromJSON === 'function') {
+                    return PublicKeyCredential.parseRequestOptionsFromJSON(publicKey);
+                }
+                var opts = Object.assign({}, publicKey, {
+                    challenge: base64urlToBuffer(publicKey.challenge)
+                });
+                if (Array.isArray(publicKey.allowCredentials)) {
+                    opts.allowCredentials = publicKey.allowCredentials.map(function (c) {
+                        return Object.assign({}, c, { id: base64urlToBuffer(c.id) });
+                    });
+                }
+                return opts;
+            }
+
+            function encodeAssertion(credential) {
+                if (typeof credential.toJSON === 'function') {
+                    return credential.toJSON();
+                }
+                var resp = credential.response;
+                return {
+                    id: credential.id,
+                    rawId: bufferToBase64url(credential.rawId),
+                    type: credential.type,
+                    response: {
+                        authenticatorData: bufferToBase64url(resp.authenticatorData),
+                        clientDataJSON: bufferToBase64url(resp.clientDataJSON),
+                        signature: bufferToBase64url(resp.signature),
+                        userHandle: resp.userHandle ? bufferToBase64url(resp.userHandle) : null
+                    }
+                };
+            }
+
+            function abortAutofill() {
+                if (autofillAbortController) {
+                    autofillAbortController.abort();
+                    autofillAbortController = null;
+                }
+            }
+
+            async function beginLogin() {
+                var res = await fetch('/user/passkey/login/begin', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ state: state })
+                });
+                var data = await res.json().catch(function () { return {}; });
+                if (!res.ok) {
+                    throw new Error(data.error || 'Failed to start passkey sign-in.');
+                }
+                return data;
+            }
+
+            async function verifyAssertion(sessionId, publicKey, credential) {
+                var encoded = encodeAssertion(credential);
+                try {
+                    var res = await fetch('/user/passkey/login/finish', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            session_id: sessionId,
+                            state: state,
+                            credential: encoded
+                        })
+                    });
+                    var data = await res.json().catch(function () { return {}; });
+                    if (res.status === 404 && typeof PublicKeyCredential.signalUnknownCredential === 'function') {
+                        try {
+                            await PublicKeyCredential.signalUnknownCredential({
+                                rpId: publicKey.rpId,
+                                credentialId: encoded.id
+                            });
+                        } catch (e) { /* ignore signal errors */ }
+                    }
+                    if (res.ok && data.redirect_url) {
+                        window.location.assign(data.redirect_url);
+                        return;
+                    }
+                    showError(data.error || 'Passkey sign-in failed.');
+                } catch (e) {
+                    showError('Passkey verification request failed. Please try again.');
+                }
+            }
+
+            async function startConditionalUI() {
+                if (!conditionalSupported || !usernameInput) { return; }
+                var ac = (usernameInput.getAttribute('autocomplete') || '').split(/\s+/);
+                if (ac.indexOf('webauthn') === -1) { return; }
+
+                abortAutofill();
+                autofillAbortController = new AbortController();
+                var signal = autofillAbortController.signal;
+
+                try {
+                    var beginData = await beginLogin();
+                    if (signal.aborted) { return; }
+                    var publicKey = parseRequestOptions(beginData.publicKey);
+                    var credential = await navigator.credentials.get({
+                        publicKey: publicKey,
+                        signal: signal,
+                        mediation: 'conditional'
+                    });
+                    if (!credential) { return; }
+                    showError('');
+                    await verifyAssertion(beginData.session_id, beginData.publicKey, credential);
+                } catch (err) {
+                    if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+                        return;
+                    }
+                    showError((err && err.message) || 'Passkey sign-in failed.');
+                }
+            }
+
+            async function detectCapabilities() {
+                if (typeof PublicKeyCredential.getClientCapabilities === 'function') {
+                    try {
+                        var caps = await PublicKeyCredential.getClientCapabilities();
+                        conditionalSupported = !!(caps && caps.conditionalGet);
+                    } catch (e) {
+                        conditionalSupported = false;
+                    }
+                } else if (typeof PublicKeyCredential.isConditionalMediationAvailable === 'function') {
+                    try {
+                        conditionalSupported = await PublicKeyCredential.isConditionalMediationAvailable();
+                    } catch (e) {
+                        conditionalSupported = false;
+                    }
+                }
+                if (conditionalSupported) {
+                    startConditionalUI();
+                }
+            }
+
+            if (btn) {
+                btn.addEventListener('click', async function () {
+                    showError('');
+                    abortAutofill();
+                    if (modalAbortController) {
+                        modalAbortController.abort();
+                    }
+                    modalAbortController = new AbortController();
+                    var signal = modalAbortController.signal;
+
+                    var beginData;
+                    try {
+                        beginData = await beginLogin();
+                    } catch (err) {
+                        showError(err.message || 'Failed to start passkey sign-in.');
+                        return;
+                    }
+
+                    var credential;
+                    try {
+                        var publicKey = parseRequestOptions(beginData.publicKey);
+                        credential = await navigator.credentials.get({
+                            publicKey: publicKey,
+                            signal: signal
+                        });
+                    } catch (err) {
+                        if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+                            startConditionalUI();
+                            return;
+                        }
+                        showError(err && err.message ? err.message : 'Passkey authentication failed.');
+                        return;
+                    }
+
+                    if (!credential) {
+                        startConditionalUI();
+                        return;
+                    }
+
+                    await verifyAssertion(beginData.session_id, beginData.publicKey, credential);
+                });
+            }
+
+            detectCapabilities();
+        })();
+    </script>
+    {{end}}
+
     {{if .MultipleLoginMethods}}
     <script>
         (function () {
             // Remembers the chosen sign-in method in localStorage so the user
             // does not have to pick it every time. Every login method on the
-            // page is tagged with data-login-method: a <form> is a local
-            // method (remembered on submit, focused on return), an <a> is a
-            // redirect-based IdP (remembered on click, auto-followed on return).
+            // page is tagged with data-login-method: a <form> or <button> is a
+            // local method (remembered on submit/click, focused on return), an
+            // <a> is a redirect-based IdP (remembered on click, auto-followed
+            // on return).
             var KEY = 'caddypaw.authn.loginMethod';
             var REDIRECT_DELAY_MS = 1500;
 
@@ -289,6 +579,12 @@
             if (el.tagName === 'FORM') {
                 var first = el.querySelector('input:not([type=hidden])');
                 if (first) { first.focus(); }
+                return;
+            }
+
+            if (el.tagName === 'BUTTON') {
+                // Never auto-invoke modal WebAuthn without a user gesture.
+                el.focus();
                 return;
             }
 

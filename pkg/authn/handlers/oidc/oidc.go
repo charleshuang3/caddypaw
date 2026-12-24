@@ -2,6 +2,7 @@ package oidc
 
 import (
 	"github.com/gin-gonic/gin"
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/rs/zerolog/log"
 
@@ -20,8 +21,12 @@ type OpenIDProvider struct {
 	privateKey jwk.Key
 	publicKey  jwk.Key
 
-	authStateStorage *storage.AuthStateStorage
-	authCodeStorage  *storage.AuthCodeStorage
+	webAuthn *webauthn.WebAuthn
+
+	authStateStorage      *storage.AuthStateStorage
+	authCodeStorage       *storage.AuthCodeStorage
+	passkeySessionStorage *storage.PasskeySessionStorage
+	manageSessionStorage  *storage.ManageSessionStorage
 }
 
 func NewOpenIDProvider(config *OIDCProviderConfig, db *gormw.DB) *OpenIDProvider {
@@ -35,13 +40,28 @@ func NewOpenIDProvider(config *OIDCProviderConfig, db *gormw.DB) *OpenIDProvider
 		logger.Fatal().Err(err).Msg("Failed to generate public key")
 	}
 
+	var wa *webauthn.WebAuthn
+	if pkCfg := config.ResolvePasskeyConfig(); pkCfg != nil {
+		wa, err = webauthn.New(&webauthn.Config{
+			RPID:          pkCfg.RPID,
+			RPDisplayName: pkCfg.RPDisplayName,
+			RPOrigins:     pkCfg.RPOrigins,
+		})
+		if err != nil {
+			logger.Fatal().Err(err).Msg("Failed to initialize WebAuthn")
+		}
+	}
+
 	return &OpenIDProvider{
-		config:           config,
-		db:               db,
-		privateKey:       priv,
-		publicKey:        pub,
-		authStateStorage: storage.NewAuthStateStorage(),
-		authCodeStorage:  storage.NewAuthCodeStorage(),
+		config:                config,
+		db:                    db,
+		privateKey:            priv,
+		publicKey:             pub,
+		webAuthn:              wa,
+		authStateStorage:      storage.NewAuthStateStorage(),
+		authCodeStorage:       storage.NewAuthCodeStorage(),
+		passkeySessionStorage: storage.NewPasskeySessionStorage(),
+		manageSessionStorage:  storage.NewManageSessionStorage(),
 	}
 }
 
@@ -72,6 +92,10 @@ func (o *OpenIDProvider) RegisterHandlers(rg *gin.RouterGroup) {
 	{
 		// Username + password login
 		userRoutes.POST("/login", o.handleLogin)
+
+		// Passkey (WebAuthn) login
+		userRoutes.POST("/passkey/login/begin", o.handlePasskeyLoginBegin)
+		userRoutes.POST("/passkey/login/finish", o.handlePasskeyLoginFinish)
 
 		// Username + password register page
 		userRoutes.GET("/register", o.registerPage)

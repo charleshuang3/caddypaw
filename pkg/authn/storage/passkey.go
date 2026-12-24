@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	passkeySessionTTL  = 5 * time.Minute
+	passkeySessionTTL  = 10 * time.Minute
 	maxPasskeySessions = 10000
 
 	manageSessionTTL  = 15 * time.Minute
