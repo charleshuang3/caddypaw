@@ -168,6 +168,7 @@ func (o *OpenIDProvider) handleAuthorize(c *gin.Context) {
 		AllowPasswordLogin: client.AllowPasswordLogin,
 		AllowGoogleLogin:   client.AllowGoogleLogin,
 		AllowPasskeyLogin:  allowPasskey,
+		ShowManagePasskeys: o.webAuthn != nil,
 		State:              params.State,
 		GoogleLoginURL:     googleLoginURL,
 	}); err != nil {

@@ -38,6 +38,11 @@ func (o *OpenIDProvider) handleGoogleCallback(c *gin.Context) {
 	// Remove state after use to prevent replay attacks
 	o.authStateStorage.Delete(params.State)
 
+	if authState.Purpose == storage.AuthStatePurposeManagePasskeys && o.webAuthn == nil {
+		c.String(http.StatusNotFound, "Passkey support is not enabled.")
+		return
+	}
+
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, oauth2RequestClient)
 
 	// 2. Token exchange
@@ -110,6 +115,16 @@ func (o *OpenIDProvider) handleGoogleCallback(c *gin.Context) {
 		if err := o.db.Save(user).Error; err != nil {
 			logger.Error().Err(err).Msg("Failed to update user data")
 		}
+	}
+
+	if authState.Purpose == storage.AuthStatePurposeManagePasskeys {
+		if _, err := o.createManageSession(c, user.ID); err != nil {
+			logger.Error().Err(err).Msg("Failed to create passkey management session")
+			c.String(http.StatusInternalServerError, "Failed to create session")
+			return
+		}
+		c.Redirect(http.StatusFound, manageSessionPath)
+		return
 	}
 
 	// Successful login

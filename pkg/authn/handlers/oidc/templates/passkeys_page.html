@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Passkeys - {{.Title}}</title>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #f4f7f6;
+            margin: 0;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .container {
+            background-color: #ffffff;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: {{if .Authenticated}}640px{{else}}450px{{end}};
+            box-sizing: border-box;
+        }
+
+        .center {
+            text-align: center;
+        }
+
+        h2 {
+            margin: 0 0 20px 0;
+            color: #333;
+            font-size: 1.8em;
+        }
+
+        h3 {
+            margin: 24px 0 12px 0;
+            color: #333;
+            font-size: 1.15em;
+        }
+
+        .header-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+            border-bottom: 1px solid #e9ecef;
+            padding-bottom: 16px;
+            margin-bottom: 20px;
+        }
+
+        .user-meta {
+            color: #6c757d;
+            font-size: 0.9em;
+            margin-top: 4px;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+            text-align: left;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            color: #555;
+            font-weight: bold;
+            font-size: 0.9em;
+        }
+
+        input[type="text"],
+        input[type="password"] {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+            font-size: 1em;
+        }
+
+        button {
+            padding: 12px 16px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 1em;
+            transition: background-color 0.3s ease;
+            box-sizing: border-box;
+        }
+
+        button:hover:not(:disabled) {
+            background-color: #0056b3;
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .full-width {
+            width: 100%;
+            font-size: 1.1em;
+        }
+
+        .btn-secondary {
+            background-color: #6c757d;
+            font-size: 0.9em;
+            padding: 8px 14px;
+        }
+
+        .btn-secondary:hover:not(:disabled) {
+            background-color: #5a6268;
+        }
+
+        .btn-danger {
+            background-color: #dc3545;
+            font-size: 0.85em;
+            padding: 6px 12px;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            background-color: #c82333;
+        }
+
+        .btn-small {
+            font-size: 0.85em;
+            padding: 6px 12px;
+        }
+
+        .passkey-login-button {
+            width: 100%;
+            padding: 12px;
+            background-color: #343a40;
+            color: #ffffff;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 1.1em;
+            transition: background-color 0.3s ease;
+            box-sizing: border-box;
+        }
+
+        .passkey-login-button:hover {
+            background-color: #23272b;
+        }
+
+        .or-divider {
+            margin: 25px 0;
+            color: #aaa;
+            font-size: 0.9em;
+            text-align: center;
+        }
+
+        .google-login-button {
+            width: 100%;
+            padding: 12px;
+            background-color: white;
+            color: #333;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 1.1em;
+            transition: background-color 0.3s ease, border-color 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-sizing: border-box;
+            text-decoration: none;
+        }
+
+        .google-login-button img {
+            margin-right: 10px;
+            width: 20px;
+            height: 20px;
+        }
+
+        .google-login-button:hover {
+            background-color: #f0f0f0;
+            border-color: #bbb;
+        }
+
+        .add-row {
+            display: flex;
+            gap: 10px;
+            align-items: stretch;
+        }
+
+        .add-row input[type="text"] {
+            flex: 1;
+            padding: 10px 12px;
+        }
+
+        .add-row button {
+            white-space: nowrap;
+            padding: 10px 18px;
+        }
+
+        .credential-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-top: 12px;
+        }
+
+        .credential-card {
+            border: 1px solid #e1e5e8;
+            border-radius: 6px;
+            padding: 14px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            background-color: #fafbfc;
+        }
+
+        .credential-info {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        .credential-name-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .credential-name {
+            font-weight: bold;
+            color: #212529;
+            font-size: 1em;
+            word-break: break-word;
+        }
+
+        .badge {
+            display: inline-block;
+            font-size: 0.75em;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-weight: bold;
+        }
+
+        .badge-synced {
+            background-color: #d4edda;
+            color: #155724;
+        }
+
+        .badge-device {
+            background-color: #e2e3e5;
+            color: #383d41;
+        }
+
+        .credential-meta {
+            margin-top: 6px;
+            font-size: 0.85em;
+            color: #6c757d;
+        }
+
+        .credential-actions {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .rename-form {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            width: 100%;
+            margin-top: 8px;
+        }
+
+        .rename-form input[type="text"] {
+            flex: 1;
+            padding: 6px 10px;
+            font-size: 0.9em;
+        }
+
+        .message {
+            margin-top: 12px;
+            padding: 10px 12px;
+            border-radius: 4px;
+            font-size: 0.9em;
+        }
+
+        .error-message {
+            color: #c82333;
+            background-color: #f8d7da;
+            border: 1px solid #f5c6cb;
+        }
+
+        .status-message {
+            color: #155724;
+            background-color: #d4edda;
+            border: 1px solid #c3e6cb;
+        }
+
+        .fallback-note {
+            color: #6c757d;
+            font-size: 0.9em;
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 12px;
+        }
+
+        .empty-state {
+            color: #6c757d;
+            font-size: 0.95em;
+            padding: 20px;
+            text-align: center;
+            border: 1px dashed #ced4da;
+            border-radius: 6px;
+        }
+
+        @media (max-width: 480px) {
+            .container {
+                padding: 20px;
+            }
+
+            h2 {
+                font-size: 1.5em;
+            }
+
+            .header-row {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .add-row {
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    {{if not .Authenticated}}
+    <div class="container center">
+        <h2 id="pageTitle">Manage Passkeys</h2>
+        <p style="color: #6c757d; font-size: 0.95em; margin-top: -10px; margin-bottom: 24px;">Sign in to manage passkeys for {{.Title}}.</p>
+
+        <form id="loginForm" action="/user/passkeys/login" method="post">
+            <div class="form-group">
+                <label for="username">Username</label>
+                <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+            </div>
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" autocomplete="current-password" required>
+            </div>
+            <button type="submit" class="full-width">Sign In</button>
+        </form>
+
+        <div class="or-divider" id="passkeyDivider">- OR -</div>
+
+        <button type="button" id="passkeyLoginBtn" class="passkey-login-button">Sign in with Passkey</button>
+        <div id="passkeyError" class="message error-message" role="alert" hidden></div>
+
+        {{if .AllowGoogleLogin}}
+        <div class="or-divider">- OR -</div>
+        <a href="{{.GoogleLoginURL}}" class="google-login-button">
+            <img src="/static/google-logo.png" alt="Google logo"> Sign in with Google (Registered Only)
+        </a>
+        {{end}}
+    </div>
+
+    <script>
+        (function () {
+            var btn = document.getElementById('passkeyLoginBtn');
+            var divider = document.getElementById('passkeyDivider');
+            var errBox = document.getElementById('passkeyError');
+
+            function showError(msg) {
+                if (!errBox) { return; }
+                errBox.textContent = msg;
+                errBox.hidden = !msg;
+            }
+
+            if (!window.PublicKeyCredential || !navigator.credentials || !navigator.credentials.get) {
+                if (btn) { btn.hidden = true; }
+                if (divider) { divider.hidden = true; }
+                return;
+            }
+
+            function base64urlToBuffer(b64u) {
+                var padLen = (4 - (b64u.length % 4)) % 4;
+                var b64 = b64u.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat(padLen);
+                var bin = window.atob(b64);
+                var bytes = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) {
+                    bytes[i] = bin.charCodeAt(i);
+                }
+                return bytes.buffer;
+            }
+
+            function bufferToBase64url(buf) {
+                var bytes = new Uint8Array(buf);
+                var bin = '';
+                for (var i = 0; i < bytes.byteLength; i++) {
+                    bin += String.fromCharCode(bytes[i]);
+                }
+                return window.btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            }
+
+            function parseRequestOptions(publicKey) {
+                if (typeof PublicKeyCredential.parseRequestOptionsFromJSON === 'function') {
+                    return PublicKeyCredential.parseRequestOptionsFromJSON(publicKey);
+                }
+                var opts = Object.assign({}, publicKey, {
+                    challenge: base64urlToBuffer(publicKey.challenge)
+                });
+                if (Array.isArray(publicKey.allowCredentials)) {
+                    opts.allowCredentials = publicKey.allowCredentials.map(function (c) {
+                        return Object.assign({}, c, { id: base64urlToBuffer(c.id) });
+                    });
+                }
+                return opts;
+            }
+
+            function encodeAssertion(credential) {
+                if (typeof credential.toJSON === 'function') {
+                    return credential.toJSON();
+                }
+                var resp = credential.response;
+                return {
+                    id: credential.id,
+                    rawId: bufferToBase64url(credential.rawId),
+                    type: credential.type,
+                    response: {
+                        authenticatorData: bufferToBase64url(resp.authenticatorData),
+                        clientDataJSON: bufferToBase64url(resp.clientDataJSON),
+                        signature: bufferToBase64url(resp.signature),
+                        userHandle: resp.userHandle ? bufferToBase64url(resp.userHandle) : null
+                    }
+                };
+            }
+
+            btn.addEventListener('click', async function () {
+                showError('');
+                var beginData;
+                try {
+                    var beginRes = await fetch('/user/passkeys/auth/begin', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' }
+                    });
+                    beginData = await beginRes.json().catch(function () { return {}; });
+                    if (!beginRes.ok) {
+                        showError(beginData.error || 'Failed to start passkey sign-in.');
+                        return;
+                    }
+                } catch (e) {
+                    showError('Failed to start passkey sign-in.');
+                    return;
+                }
+
+                var credential;
+                try {
+                    var publicKey = parseRequestOptions(beginData.publicKey);
+                    credential = await navigator.credentials.get({ publicKey: publicKey });
+                } catch (err) {
+                    if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+                        return;
+                    }
+                    showError((err && err.message) || 'Passkey authentication failed.');
+                    return;
+                }
+
+                if (!credential) { return; }
+
+                var encoded = encodeAssertion(credential);
+                try {
+                    var res = await fetch('/user/passkeys/auth/finish', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            session_id: beginData.session_id,
+                            credential: encoded
+                        })
+                    });
+                    var data = await res.json().catch(function () { return {}; });
+                    if (res.status === 404 && data && data.error === 'credential not found' && typeof PublicKeyCredential.signalUnknownCredential === 'function') {
+                        try {
+                            await PublicKeyCredential.signalUnknownCredential({
+                                rpId: beginData.publicKey.rpId,
+                                credentialId: encoded.id
+                            });
+                        } catch (e) {
+                            console.warn('signalUnknownCredential failed:', e);
+                        }
+                    }
+                    if (res.ok && data.redirect_url) {
+                        window.location.assign(data.redirect_url);
+                        return;
+                    }
+                    showError(data.error || 'Passkey sign-in failed.');
+                } catch (e) {
+                    showError('Passkey verification request failed. Please try again.');
+                }
+            });
+        })();
+    </script>
+    {{else}}
+    <div class="container">
+        <div class="header-row">
+            <div>
+                <h2 style="margin-bottom: 0;">Manage Passkeys</h2>
+                <div class="user-meta">Signed in as <strong>{{.Username}}</strong>{{if and .DisplayName (ne .DisplayName .Username)}} ({{.DisplayName}}){{end}}</div>
+            </div>
+            <form action="/user/passkeys/logout" method="post">
+                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+                <button type="submit" class="btn-secondary">Sign Out</button>
+            </form>
+        </div>
+
+        <section>
+            <h3 style="margin-top: 0;">Add Passkey</h3>
+            <div id="addPasskeyControls">
+                <div class="add-row">
+                    <input type="text" id="passkeyNameInput" placeholder="Nickname (optional, e.g. MacBook Touch ID)" maxlength="64">
+                    <button type="button" id="addPasskeyBtn">Add Passkey</button>
+                </div>
+            </div>
+            <div id="webauthnUnsupported" class="fallback-note" hidden>
+                Passkeys are not supported in this browser or device. You can still view, rename, or remove existing passkeys below.
+            </div>
+            <div id="statusMessage" class="message status-message" role="status" hidden></div>
+            <div id="errorMessage" class="message error-message" role="alert" hidden></div>
+        </section>
+
+        <section>
+            <h3>Registered Passkeys</h3>
+            <div id="credentialList" class="credential-list">
+                <div class="empty-state">Loading passkeys&hellip;</div>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        (function () {
+            var csrfToken = '{{.CSRFToken}}';
+            var addControls = document.getElementById('addPasskeyControls');
+            var addBtn = document.getElementById('addPasskeyBtn');
+            var nameInput = document.getElementById('passkeyNameInput');
+            var unsupportedNote = document.getElementById('webauthnUnsupported');
+            var statusBox = document.getElementById('statusMessage');
+            var errorBox = document.getElementById('errorMessage');
+            var listEl = document.getElementById('credentialList');
+
+            var currentRpId = '';
+            var currentUserId = '';
+            var currentCredentials = [];
+
+            function showStatus(msg) {
+                if (errorBox) { errorBox.hidden = true; }
+                statusBox.textContent = msg;
+                statusBox.hidden = !msg;
+            }
+
+            function showError(msg) {
+                if (statusBox) { statusBox.hidden = true; }
+                errorBox.textContent = msg;
+                errorBox.hidden = !msg;
+            }
+
+            function clearMessages() {
+                statusBox.hidden = true;
+                errorBox.hidden = true;
+            }
+
+            function isValidBase64Url(value) {
+                return typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value) && value.length % 4 !== 1;
+            }
+
+            function base64urlToBuffer(b64u) {
+                var padLen = (4 - (b64u.length % 4)) % 4;
+                var b64 = b64u.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat(padLen);
+                var bin = window.atob(b64);
+                var bytes = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) {
+                    bytes[i] = bin.charCodeAt(i);
+                }
+                return bytes.buffer;
+            }
+
+            function bufferToBase64url(buf) {
+                var bytes = new Uint8Array(buf);
+                var bin = '';
+                for (var i = 0; i < bytes.byteLength; i++) {
+                    bin += String.fromCharCode(bytes[i]);
+                }
+                return window.btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            }
+
+            function parseCreationOptions(publicKey) {
+                if (typeof PublicKeyCredential.parseCreationOptionsFromJSON === 'function') {
+                    return PublicKeyCredential.parseCreationOptionsFromJSON(publicKey);
+                }
+                var opts = Object.assign({}, publicKey, {
+                    challenge: base64urlToBuffer(publicKey.challenge),
+                    user: Object.assign({}, publicKey.user, {
+                        id: base64urlToBuffer(publicKey.user.id)
+                    })
+                });
+                if (Array.isArray(publicKey.excludeCredentials)) {
+                    opts.excludeCredentials = publicKey.excludeCredentials.map(function (c) {
+                        return Object.assign({}, c, { id: base64urlToBuffer(c.id) });
+                    });
+                }
+                return opts;
+            }
+
+            function encodeAttestation(credential) {
+                if (typeof credential.toJSON === 'function') {
+                    return credential.toJSON();
+                }
+                var resp = credential.response;
+                var out = {
+                    id: credential.id,
+                    rawId: bufferToBase64url(credential.rawId),
+                    type: credential.type,
+                    response: {
+                        attestationObject: bufferToBase64url(resp.attestationObject),
+                        clientDataJSON: bufferToBase64url(resp.clientDataJSON)
+                    }
+                };
+                if (typeof resp.getTransports === 'function') {
+                    out.response.transports = resp.getTransports();
+                }
+                return out;
+            }
+
+            async function syncAcceptedCredentials() {
+                if (typeof PublicKeyCredential === 'undefined' ||
+                    typeof PublicKeyCredential.signalAllAcceptedCredentials !== 'function') {
+                    return;
+                }
+                if (!currentRpId || !isValidBase64Url(currentUserId)) {
+                    return;
+                }
+                var acceptedIds = currentCredentials
+                    .map(function (c) { return c.id; })
+                    .filter(isValidBase64Url);
+                try {
+                    await PublicKeyCredential.signalAllAcceptedCredentials({
+                        rpId: currentRpId,
+                        userId: currentUserId,
+                        allAcceptedCredentialIds: acceptedIds
+                    });
+                } catch (e) {
+                    console.warn('signalAllAcceptedCredentials failed:', e);
+                }
+            }
+
+            async function signalUnknown(rpId, credentialId) {
+                if (typeof PublicKeyCredential === 'undefined' ||
+                    typeof PublicKeyCredential.signalUnknownCredential !== 'function') {
+                    return;
+                }
+                if (!rpId || !isValidBase64Url(credentialId)) {
+                    return;
+                }
+                try {
+                    await PublicKeyCredential.signalUnknownCredential({
+                        rpId: rpId,
+                        credentialId: credentialId
+                    });
+                } catch (e) {
+                    console.warn('signalUnknownCredential failed:', e);
+                }
+            }
+
+            function formatDate(iso) {
+                if (!iso) { return ''; }
+                var d = new Date(iso);
+                if (isNaN(d.getTime())) { return iso; }
+                return d.toLocaleDateString(undefined, {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric'
+                });
+            }
+
+            function renderCredentials() {
+                listEl.innerHTML = '';
+                if (!currentCredentials.length) {
+                    var empty = document.createElement('div');
+                    empty.className = 'empty-state';
+                    empty.textContent = 'No passkeys registered yet.';
+                    listEl.appendChild(empty);
+                    return;
+                }
+
+                currentCredentials.forEach(function (cred) {
+                    var card = document.createElement('div');
+                    card.className = 'credential-card';
+
+                    var info = document.createElement('div');
+                    info.className = 'credential-info';
+
+                    var nameRow = document.createElement('div');
+                    nameRow.className = 'credential-name-row';
+
+                    var nameEl = document.createElement('span');
+                    nameEl.className = 'credential-name';
+                    nameEl.textContent = cred.name || 'Passkey';
+                    nameRow.appendChild(nameEl);
+
+                    var badge = document.createElement('span');
+                    if (cred.backup_state) {
+                        badge.className = 'badge badge-synced';
+                        badge.textContent = 'Synced';
+                    } else if (cred.backup_eligible) {
+                        badge.className = 'badge badge-synced';
+                        badge.textContent = 'Syncable';
+                    } else {
+                        badge.className = 'badge badge-device';
+                        badge.textContent = 'Device-bound';
+                    }
+                    nameRow.appendChild(badge);
+                    info.appendChild(nameRow);
+
+                    var meta = document.createElement('div');
+                    meta.className = 'credential-meta';
+                    var parts = [];
+                    if (cred.created_at) {
+                        parts.push('Created: ' + formatDate(cred.created_at));
+                    }
+                    if (cred.last_used_at) {
+                        parts.push('Last used: ' + formatDate(cred.last_used_at));
+                    }
+                    meta.textContent = parts.join(' \u00B7 ');
+                    info.appendChild(meta);
+
+                    var actions = document.createElement('div');
+                    actions.className = 'credential-actions';
+
+                    var renameBtn = document.createElement('button');
+                    renameBtn.type = 'button';
+                    renameBtn.className = 'btn-secondary btn-small';
+                    renameBtn.textContent = 'Rename';
+                    renameBtn.addEventListener('click', function () {
+                        showRenameForm(card, cred);
+                    });
+                    actions.appendChild(renameBtn);
+
+                    var deleteBtn = document.createElement('button');
+                    deleteBtn.type = 'button';
+                    deleteBtn.className = 'btn-danger';
+                    deleteBtn.textContent = 'Delete';
+                    deleteBtn.addEventListener('click', function () {
+                        deleteCredential(cred);
+                    });
+                    actions.appendChild(deleteBtn);
+
+                    card.appendChild(info);
+                    card.appendChild(actions);
+                    listEl.appendChild(card);
+                });
+            }
+
+            function showRenameForm(card, cred) {
+                var existing = card.querySelector('.rename-form');
+                if (existing) {
+                    existing.remove();
+                    return;
+                }
+                var form = document.createElement('form');
+                form.className = 'rename-form';
+
+                var input = document.createElement('input');
+                input.type = 'text';
+                input.value = cred.name || '';
+                input.maxLength = 64;
+                input.required = true;
+                input.setAttribute('aria-label', 'New passkey name');
+
+                var saveBtn = document.createElement('button');
+                saveBtn.type = 'submit';
+                saveBtn.className = 'btn-small';
+                saveBtn.textContent = 'Save';
+
+                var cancelBtn = document.createElement('button');
+                cancelBtn.type = 'button';
+                cancelBtn.className = 'btn-secondary btn-small';
+                cancelBtn.textContent = 'Cancel';
+                cancelBtn.addEventListener('click', function () {
+                    form.remove();
+                });
+
+                form.addEventListener('submit', async function (event) {
+                    event.preventDefault();
+                    clearMessages();
+                    var newName = input.value.trim();
+                    if (!newName) {
+                        showError('Passkey name cannot be empty.');
+                        return;
+                    }
+                    try {
+                        var res = await fetch('/user/passkeys/api/credentials/' + encodeURIComponent(cred.id), {
+                            method: 'PUT',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRF-Token': csrfToken
+                            },
+                            body: JSON.stringify({ name: newName })
+                        });
+                        var data = await res.json().catch(function () { return {}; });
+                        if (!res.ok) {
+                            showError(data.error || 'Failed to rename passkey.');
+                            return;
+                        }
+                        cred.name = data.name;
+                        renderCredentials();
+                        showStatus('Passkey renamed.');
+                    } catch (e) {
+                        showError('Failed to rename passkey.');
+                    }
+                });
+
+                form.appendChild(input);
+                form.appendChild(saveBtn);
+                form.appendChild(cancelBtn);
+                card.appendChild(form);
+                input.focus();
+                input.select();
+            }
+
+            async function deleteCredential(cred) {
+                clearMessages();
+                if (!window.confirm('Delete passkey "' + (cred.name || 'Passkey') + '"?')) {
+                    return;
+                }
+                try {
+                    var res = await fetch('/user/passkeys/api/credentials/' + encodeURIComponent(cred.id), {
+                        method: 'DELETE',
+                        headers: {
+                            'X-CSRF-Token': csrfToken
+                        }
+                    });
+                    var data = await res.json().catch(function () { return {}; });
+                    if (!res.ok) {
+                        showError(data.error || 'Failed to delete passkey.');
+                        return;
+                    }
+                    currentCredentials = currentCredentials.filter(function (c) {
+                        return c.id !== cred.id;
+                    });
+                    renderCredentials();
+                    showStatus('Passkey deleted.');
+                    await syncAcceptedCredentials();
+                } catch (e) {
+                    showError('Failed to delete passkey.');
+                }
+            }
+
+            async function loadCredentials() {
+                try {
+                    var res = await fetch('/user/passkeys/api/credentials', {
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    var data = await res.json().catch(function () { return {}; });
+                    if (!res.ok) {
+                        showError(data.error || 'Failed to load passkeys.');
+                        listEl.innerHTML = '';
+                        return;
+                    }
+                    currentRpId = data.rpId || '';
+                    currentUserId = data.userId || '';
+                    currentCredentials = Array.isArray(data.credentials) ? data.credentials : [];
+                    renderCredentials();
+                    await syncAcceptedCredentials();
+                } catch (e) {
+                    showError('Failed to load passkeys.');
+                    listEl.innerHTML = '';
+                }
+            }
+
+            async function detectRegistrationSupport() {
+                if (!window.PublicKeyCredential || !navigator.credentials || !navigator.credentials.create) {
+                    addControls.hidden = true;
+                    unsupportedNote.hidden = false;
+                    return false;
+                }
+                if (typeof PublicKeyCredential.getClientCapabilities === 'function') {
+                    try {
+                        var caps = await PublicKeyCredential.getClientCapabilities();
+                        if (caps && caps.passkeyPlatformAuthenticator === false && caps.hybridTransport === false) {
+                            // Still allow registration in case an external security key is used.
+                        }
+                    } catch (e) {
+                        // Ignore capability probe errors.
+                    }
+                }
+                return true;
+            }
+
+            addBtn.addEventListener('click', async function () {
+                clearMessages();
+                addBtn.disabled = true;
+                try {
+                    var beginRes = await fetch('/user/passkeys/api/register/begin', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-Token': csrfToken
+                        }
+                    });
+                    var beginData = await beginRes.json().catch(function () { return {}; });
+                    if (!beginRes.ok) {
+                        showError(beginData.error || 'Failed to start passkey registration.');
+                        return;
+                    }
+
+                    var publicKey = beginData.publicKey;
+                    var credential;
+                    try {
+                        var creationOptions = parseCreationOptions(publicKey);
+                        credential = await navigator.credentials.create({ publicKey: creationOptions });
+                    } catch (err) {
+                        if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+                            return;
+                        }
+                        if (err && err.name === 'InvalidStateError') {
+                            showError('This passkey is already registered for your account.');
+                            return;
+                        }
+                        showError((err && err.message) || 'Passkey creation failed.');
+                        return;
+                    }
+
+                    if (!credential) {
+                        return;
+                    }
+
+                    var encoded = encodeAttestation(credential);
+                    var rpId = (publicKey && publicKey.rp && publicKey.rp.id) || '';
+                    try {
+                        var finishRes = await fetch('/user/passkeys/api/register/finish', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRF-Token': csrfToken
+                            },
+                            body: JSON.stringify({
+                                session_id: beginData.session_id,
+                                name: nameInput.value.trim(),
+                                credential: encoded
+                            })
+                        });
+                        var finishData = await finishRes.json().catch(function () { return {}; });
+                        if (!finishRes.ok) {
+                            if (finishRes.status !== 409) {
+                                await signalUnknown(rpId, encoded.id);
+                            }
+                            showError(finishData.error || 'Failed to register passkey.');
+                            return;
+                        }
+                        currentCredentials.push(finishData);
+                        nameInput.value = '';
+                        renderCredentials();
+                        showStatus('Passkey registered successfully.');
+                    } catch (e) {
+                        await signalUnknown(rpId, encoded.id);
+                        showError('Failed to verify new passkey. Please try again.');
+                    }
+                } catch (e) {
+                    showError('Failed to register passkey.');
+                } finally {
+                    addBtn.disabled = false;
+                }
+            });
+
+            detectRegistrationSupport();
+            loadCredentials();
+        })();
+    </script>
+    {{end}}
+</body>
+
+</html>

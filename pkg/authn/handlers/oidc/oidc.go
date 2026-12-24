@@ -97,6 +97,18 @@ func (o *OpenIDProvider) RegisterHandlers(rg *gin.RouterGroup) {
 		userRoutes.POST("/passkey/login/begin", o.handlePasskeyLoginBegin)
 		userRoutes.POST("/passkey/login/finish", o.handlePasskeyLoginFinish)
 
+		// Passkey (WebAuthn) self-service management
+		userRoutes.GET("/passkeys", o.handlePasskeysPage)
+		userRoutes.POST("/passkeys/login", o.handlePasskeysPasswordLogin)
+		userRoutes.POST("/passkeys/logout", o.handlePasskeysLogout)
+		userRoutes.POST("/passkeys/auth/begin", o.handlePasskeysAuthBegin)
+		userRoutes.POST("/passkeys/auth/finish", o.handlePasskeysAuthFinish)
+		userRoutes.GET("/passkeys/api/credentials", o.handlePasskeysList)
+		userRoutes.POST("/passkeys/api/register/begin", o.handlePasskeysRegisterBegin)
+		userRoutes.POST("/passkeys/api/register/finish", o.handlePasskeysRegisterFinish)
+		userRoutes.PUT("/passkeys/api/credentials/:id", o.handlePasskeysRename)
+		userRoutes.DELETE("/passkeys/api/credentials/:id", o.handlePasskeysDelete)
+
 		// Username + password register page
 		userRoutes.GET("/register", o.registerPage)
 

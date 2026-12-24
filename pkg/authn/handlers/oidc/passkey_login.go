@@ -60,7 +60,12 @@ func loadWebAuthnUser(db *gormw.DB, user *models.User) (*webAuthnUser, error) {
 	for _, rec := range records {
 		cred, err := rec.ToWebAuthnCredential()
 		if err != nil {
-			return nil, err
+			logger.Warn().
+				Err(err).
+				Uint("user_id", user.ID).
+				Str("credential_id", rec.CredentialID).
+				Msg("Skipping corrupt passkey credential record")
+			continue
 		}
 		creds = append(creds, cred)
 	}
@@ -99,6 +104,11 @@ func (o *OpenIDProvider) handlePasskeyLoginBegin(c *gin.Context) {
 	authState, ok := o.authStateStorage.Get(req.State)
 	if !ok {
 		logMayHack(c, "Invalid state")
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid state"})
+		return
+	}
+	if authState.Purpose != "" {
+		logMayHack(c, "Invalid state purpose for passkey login begin")
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid state"})
 		return
 	}
@@ -182,6 +192,11 @@ func (o *OpenIDProvider) handlePasskeyLoginFinish(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid state"})
 		return
 	}
+	if authState.Purpose != "" {
+		logMayHack(c, "Invalid state purpose for passkey login finish")
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid state"})
+		return
+	}
 
 	client, err := storage.GetClientByID(o.db, authState.ClientID)
 	if err != nil {
@@ -251,6 +266,13 @@ func (o *OpenIDProvider) handlePasskeyLoginFinish(c *gin.Context) {
 		logMayHack(c, "Invalid passkey assertion: "+err.Error())
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "passkey verification failed"})
 		return
+	}
+
+	if updatedCred.Authenticator.CloneWarning {
+		logger.Warn().
+			Uint("user_id", user.ID).
+			Str("credential_id", credRecord.CredentialID).
+			Msg("Passkey clone warning detected during login")
 	}
 
 	applyPasskeyLoginResult(credRecord, updatedCred, time.Now().UTC())

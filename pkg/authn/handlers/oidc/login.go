@@ -32,7 +32,7 @@ func (o *OpenIDProvider) handleLogin(c *gin.Context) {
 
 	// 2. Check state in storage
 	authState, ok := o.authStateStorage.Get(params.State)
-	if !ok {
+	if !ok || authState.Purpose != "" {
 		responseErrorAndLogMaybeHack(c, http.StatusBadRequest, "Invalid state")
 		return
 	}

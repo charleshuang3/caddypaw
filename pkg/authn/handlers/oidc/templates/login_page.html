@@ -417,7 +417,7 @@
                         })
                     });
                     var data = await res.json().catch(function () { return {}; });
-                    if (res.status === 404 && typeof PublicKeyCredential.signalUnknownCredential === 'function') {
+                    if (res.status === 404 && data && data.error === 'credential not found' && typeof PublicKeyCredential.signalUnknownCredential === 'function') {
                         try {
                             await PublicKeyCredential.signalUnknownCredential({
                                 rpId: publicKey.rpId,
