@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"strings"
@@ -67,9 +68,69 @@ func LoadConfig(path string) *Config {
 		logger.Fatal().Err(err).Msg("failed to decode config file")
 	}
 
+	if err := cfg.applyEnvOverrides(); err != nil {
+		logger.Fatal().Err(err).Msg("failed to apply secret environment overrides")
+	}
+
 	cfg.validate()
 
 	return cfg
+}
+
+func (c *Config) applyEnvOverrides() error {
+	overrides := []struct {
+		envKey     string
+		fileEnvKey string
+		dst        *string
+	}{
+		{"OIDC_PRIVATE_KEY_PEM", "OIDC_PRIVATE_KEY_PEM_FILE", &c.OIDC.PrivateKeyPEM},
+		{"OIDC_SSO_GOOGLE_CLIENT_SECRET", "OIDC_SSO_GOOGLE_CLIENT_SECRET_FILE", &c.OIDC.SSO.Google.ClientSecret},
+		{"DB_DSN", "DB_DSN_FILE", &c.DB.DSN},
+		{"FIREWALL_PROVIDER_USER", "FIREWALL_PROVIDER_USER_FILE", &c.Firewall.ProviderUser},
+		{"FIREWALL_PROVIDER_PASSWORD", "FIREWALL_PROVIDER_PASSWORD_FILE", &c.Firewall.ProviderPassword},
+	}
+
+	for _, o := range overrides {
+		if err := applySecretEnv(o.envKey, o.fileEnvKey, o.dst); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// applySecretEnv overrides *dst from envKey if non-empty, otherwise from the
+// file path specified by fileEnvKey. Leading and trailing whitespace is trimmed
+// while preserving internal newlines (e.g. multiline PEM keys).
+func applySecretEnv(envKey, fileEnvKey string, dst *string) error {
+	if val, ok := os.LookupEnv(envKey); ok {
+		if trimmed := strings.TrimSpace(val); trimmed != "" {
+			*dst = trimmed
+			return nil
+		}
+	}
+
+	filePath, ok := os.LookupEnv(fileEnvKey)
+	if !ok {
+		return nil
+	}
+	filePath = strings.TrimSpace(filePath)
+	if filePath == "" {
+		return nil
+	}
+
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return fmt.Errorf("reading %s (%s): %w", fileEnvKey, filePath, err)
+	}
+
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" {
+		return fmt.Errorf("%s (%s) is empty", fileEnvKey, filePath)
+	}
+
+	*dst = trimmed
+	return nil
 }
 
 // validateTrustedProxies rejects entries that are not a plain IP or CIDR, and

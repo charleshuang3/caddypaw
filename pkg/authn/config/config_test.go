@@ -136,3 +136,139 @@ func TestDashboardConfigDefaultsAndOverride(t *testing.T) {
 	var nilCfg DashboardConfig
 	assert.True(t, nilCfg.IsEnabled())
 }
+
+func TestLoadConfigSecretFileOverrides(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	multilinePEM := "-----BEGIN RSA PRIVATE KEY-----\nline1\nline2\n-----END RSA PRIVATE KEY-----"
+	writeSecret := func(name, content string) string {
+		p := filepath.Join(tmpDir, name)
+		assert.NoError(t, os.WriteFile(p, []byte(content), 0600))
+		return p
+	}
+
+	t.Setenv("OIDC_PRIVATE_KEY_PEM_FILE", writeSecret("private_key.pem", "\n  "+multilinePEM+"\n\n"))
+	t.Setenv("OIDC_SSO_GOOGLE_CLIENT_SECRET_FILE", writeSecret("google_secret", "  google-secret-value\n"))
+	t.Setenv("DB_DSN_FILE", writeSecret("db_dsn", "postgres://user:pass@db:5432/app\n"))
+	t.Setenv("FIREWALL_PROVIDER_USER_FILE", writeSecret("fw_user", "fw-admin\r\n"))
+	t.Setenv("FIREWALL_PROVIDER_PASSWORD_FILE", writeSecret("fw_pass", "  fw-secret  \n"))
+
+	// Config omits all secret fields; validation must pass after env overrides.
+	sampleConfig := &Config{
+		Port:            8080,
+		BanHandlersPort: 8081,
+		GinMode:         "debug",
+		OIDC: oidc.OIDCProviderConfig{
+			Title:  "Test OIDC Provider",
+			Issuer: "http://localhost:8080",
+			SSO: oidc.SSOConfig{
+				Google: oidc.GoogleLogin{
+					ClientID:    "testclientid",
+					RedirectURI: "http://localhost:8080/callback",
+				},
+			},
+		},
+		Firewall: middleware.FirewallConfig{
+			Provider:          "ros",
+			ProviderIP:        "192.168.1.1",
+			CityDBFile:        "/path/to/city.mmdb",
+			UpdatedCityDBFile: "/path/to/updated_city.mmdb",
+			ASNDBFile:         "/path/to/asn.mmdb",
+			UpdatedASNDBFile:  "/path/to/updated_asn.mmdb",
+		},
+	}
+
+	configData, err := yaml.Marshal(&sampleConfig)
+	assert.NoError(t, err)
+	tmpConfigFile := filepath.Join(tmpDir, "config.yaml")
+	assert.NoError(t, os.WriteFile(tmpConfigFile, configData, 0644))
+
+	loaded := LoadConfig(tmpConfigFile)
+	assert.Equal(t, multilinePEM, loaded.OIDC.PrivateKeyPEM)
+	assert.Equal(t, "google-secret-value", loaded.OIDC.SSO.Google.ClientSecret)
+	assert.Equal(t, "postgres://user:pass@db:5432/app", loaded.DB.DSN)
+	assert.Equal(t, "fw-admin", loaded.Firewall.ProviderUser)
+	assert.Equal(t, "fw-secret", loaded.Firewall.ProviderPassword)
+}
+
+func TestApplyEnvOverridesDirectPrecedenceAndErrors(t *testing.T) {
+	t.Run("direct env overrides *_FILE without reading file", func(t *testing.T) {
+		cfg := &Config{}
+		t.Setenv("OIDC_PRIVATE_KEY_PEM", "  direct-key\n")
+		t.Setenv("OIDC_PRIVATE_KEY_PEM_FILE", "/nonexistent/path/to/key.pem")
+		t.Setenv("OIDC_SSO_GOOGLE_CLIENT_SECRET", "direct-secret")
+		t.Setenv("OIDC_SSO_GOOGLE_CLIENT_SECRET_FILE", "/nonexistent/path/to/secret")
+		t.Setenv("DB_DSN", "direct-dsn")
+		t.Setenv("DB_DSN_FILE", "/nonexistent/path/to/dsn")
+		t.Setenv("FIREWALL_PROVIDER_USER", "direct-user")
+		t.Setenv("FIREWALL_PROVIDER_USER_FILE", "/nonexistent/path/to/user")
+		t.Setenv("FIREWALL_PROVIDER_PASSWORD", "direct-pass")
+		t.Setenv("FIREWALL_PROVIDER_PASSWORD_FILE", "/nonexistent/path/to/pass")
+
+		assert.NoError(t, cfg.applyEnvOverrides())
+		assert.Equal(t, "direct-key", cfg.OIDC.PrivateKeyPEM)
+		assert.Equal(t, "direct-secret", cfg.OIDC.SSO.Google.ClientSecret)
+		assert.Equal(t, "direct-dsn", cfg.DB.DSN)
+		assert.Equal(t, "direct-user", cfg.Firewall.ProviderUser)
+		assert.Equal(t, "direct-pass", cfg.Firewall.ProviderPassword)
+	})
+
+	t.Run("direct env empty falls back to *_FILE", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		dsnFile := filepath.Join(tmpDir, "dsn")
+		assert.NoError(t, os.WriteFile(dsnFile, []byte("from-file\n"), 0600))
+
+		cfg := &Config{}
+		t.Setenv("DB_DSN", "   ")
+		t.Setenv("DB_DSN_FILE", dsnFile)
+
+		assert.NoError(t, cfg.applyEnvOverrides())
+		assert.Equal(t, "from-file", cfg.DB.DSN)
+	})
+
+	t.Run("unset env vars preserve YAML values", func(t *testing.T) {
+		cfg := &Config{
+			DB: gormw.Config{DSN: "yaml-dsn"},
+		}
+		assert.NoError(t, cfg.applyEnvOverrides())
+		assert.Equal(t, "yaml-dsn", cfg.DB.DSN)
+	})
+
+	t.Run("missing file returns error", func(t *testing.T) {
+		cfg := &Config{}
+		missingPath := filepath.Join(t.TempDir(), "does-not-exist")
+		t.Setenv("DB_DSN_FILE", missingPath)
+
+		err := cfg.applyEnvOverrides()
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "DB_DSN_FILE")
+	})
+
+	t.Run("empty file returns error", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		emptyFile := filepath.Join(tmpDir, "empty")
+		assert.NoError(t, os.WriteFile(emptyFile, []byte(""), 0600))
+
+		cfg := &Config{}
+		t.Setenv("OIDC_SSO_GOOGLE_CLIENT_SECRET_FILE", emptyFile)
+
+		err := cfg.applyEnvOverrides()
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "OIDC_SSO_GOOGLE_CLIENT_SECRET_FILE")
+		assert.Contains(t, err.Error(), "empty")
+	})
+
+	t.Run("whitespace-only file returns error", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		wsFile := filepath.Join(tmpDir, "whitespace")
+		assert.NoError(t, os.WriteFile(wsFile, []byte("  \n\t\r\n "), 0600))
+
+		cfg := &Config{}
+		t.Setenv("FIREWALL_PROVIDER_PASSWORD_FILE", wsFile)
+
+		err := cfg.applyEnvOverrides()
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "FIREWALL_PROVIDER_PASSWORD_FILE")
+		assert.Contains(t, err.Error(), "empty")
+	})
+}
