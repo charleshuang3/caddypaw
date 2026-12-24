@@ -14,6 +14,7 @@ type User struct {
 	Roles          string // multi-roles splitted by " "
 	GoogleID       string
 	Picture        string
+	PasskeyUserID  string `gorm:"index"` // unpadded Base64URL of 32 random bytes, lazily populated
 }
 
 func (u *User) CheckPassword(password string) bool {

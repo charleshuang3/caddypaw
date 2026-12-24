@@ -21,6 +21,7 @@ type Client struct {
 	AllowGoogleLogin   bool
 	AllowPasswordLogin bool
 	AllowHTTPBasicAuth bool
+	AllowPasskeyLogin  bool
 	AccessTokenTTL     int // seconds
 	RefreshTokenTTL    int // seconds
 }

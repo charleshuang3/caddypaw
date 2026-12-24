@@ -111,5 +111,6 @@ func (db *DB) Migrate() error {
 		&models.RefreshToken{},
 		&models.Invitation{},
 		&models.SecurityEvent{},
+		&models.PasskeyCredential{},
 	)
 }

@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	authStateTTL  = 10 * time.Minute
-	maxAuthStates = 10000
+	authStateTTL                   = 10 * time.Minute
+	maxAuthStates                  = 10000
+	AuthStatePurposeManagePasskeys = "manage_passkeys"
 )
 
 type AuthStateStorage struct {
@@ -21,6 +22,7 @@ type AuthState struct {
 	RedirectURI string
 	Scopes      []string
 	Nonce       string
+	Purpose     string
 }
 
 func NewAuthStateStorage() *AuthStateStorage {

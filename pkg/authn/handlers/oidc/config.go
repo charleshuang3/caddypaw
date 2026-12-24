@@ -1,6 +1,11 @@
 package oidc
 
 import (
+	"net"
+	"net/url"
+	"strings"
+
+	"github.com/go-webauthn/webauthn/protocol"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )
@@ -35,6 +40,13 @@ type SSOConfig struct {
 	Google GoogleLogin `yaml:"google"`
 }
 
+// PasskeyConfig configures the WebAuthn Relying Party settings.
+type PasskeyConfig struct {
+	RPID          string   `yaml:"rp_id,omitempty"`
+	RPDisplayName string   `yaml:"rp_display_name,omitempty"`
+	RPOrigins     []string `yaml:"rp_origins,omitempty"`
+}
+
 type OIDCProviderConfig struct {
 	// Title of the OIDC Provider.
 	Title string `yaml:"title"`
@@ -46,6 +58,45 @@ type OIDCProviderConfig struct {
 	Issuer string `yaml:"issuer"`
 
 	SSO SSOConfig `yaml:"sso"`
+
+	Passkey PasskeyConfig `yaml:"passkey,omitempty"`
+}
+
+// ResolvePasskeyConfig derives effective WebAuthn Relying Party settings from
+// Passkey, Issuer, and Title. It returns nil when rp_id is not explicitly set
+// and the issuer hostname is empty, an IP address, or not a valid WebAuthn RP ID.
+func (c *OIDCProviderConfig) ResolvePasskeyConfig() *PasskeyConfig {
+	u, err := url.Parse(c.Issuer)
+	if err != nil {
+		u = nil
+	}
+
+	rpID := strings.ToLower(c.Passkey.RPID)
+	if rpID == "" && u != nil {
+		rpID = strings.ToLower(u.Hostname())
+	}
+	if c.Passkey.RPID == "" && (rpID == "" || net.ParseIP(rpID) != nil || protocol.ValidateRPID(rpID) != nil) {
+		return nil
+	}
+
+	rpDisplayName := c.Passkey.RPDisplayName
+	if rpDisplayName == "" {
+		rpDisplayName = c.Title
+	}
+
+	var rpOrigins []string
+	if len(c.Passkey.RPOrigins) > 0 {
+		rpOrigins = make([]string, len(c.Passkey.RPOrigins))
+		copy(rpOrigins, c.Passkey.RPOrigins)
+	} else if u != nil && u.Scheme != "" && u.Host != "" {
+		rpOrigins = []string{u.Scheme + "://" + u.Host}
+	}
+
+	return &PasskeyConfig{
+		RPID:          rpID,
+		RPDisplayName: rpDisplayName,
+		RPOrigins:     rpOrigins,
+	}
 }
 
 func (c *OIDCProviderConfig) Validate() {
@@ -66,5 +117,19 @@ func (c *OIDCProviderConfig) Validate() {
 	}
 	if c.SSO.Google.RedirectURI == "" {
 		logger.Fatal().Msg("OIDCProviderConfig: Google RedirectURI is missing")
+	}
+	if resolved := c.ResolvePasskeyConfig(); resolved != nil {
+		if err := protocol.ValidateRPID(resolved.RPID); err != nil {
+			logger.Fatal().Err(err).Msg("OIDCProviderConfig: invalid Passkey RPID")
+		}
+		if len(resolved.RPOrigins) == 0 {
+			logger.Fatal().Msg("OIDCProviderConfig: Passkey RPOrigins is empty")
+		}
+		for _, origin := range resolved.RPOrigins {
+			u, err := url.Parse(origin)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				logger.Fatal().Str("origin", origin).Msg("OIDCProviderConfig: invalid Passkey RPOrigins entry")
+			}
+		}
 	}
 }
