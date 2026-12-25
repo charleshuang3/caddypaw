@@ -151,7 +151,7 @@ func (a *authModule) handleDefaultCallback(w http.ResponseWriter, r *http.Reques
 // validateJWT verify the jwt token and return claims, any error except expiried should consider is a hack.
 func (a *authModule) validateJWT(tok string) (*userInfo, error) {
 	// jwt.Parse verify the signature, and check if the token is expired
-	parsed, err := jwt.Parse([]byte(tok), jwt.WithKey(jwa.RS256(), a.publicKey))
+	parsed, err := jwt.Parse([]byte(tok), jwt.WithKey(jwa.ES384(), a.publicKey))
 	if err != nil {
 		return nil, err
 	}

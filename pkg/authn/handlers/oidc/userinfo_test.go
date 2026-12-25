@@ -47,7 +47,7 @@ func genTestAccessToken(t *testing.T, p *OpenIDProvider, subject string, scopes 
 	token, err := b.Build()
 	require.NoError(t, err)
 
-	signed, err := jwt.Sign(token, jwt.WithKey(jwa.RS256(), p.privateKey))
+	signed, err := jwt.Sign(token, jwt.WithKey(jwa.ES384(), p.privateKey))
 	require.NoError(t, err)
 	return string(signed)
 }
@@ -208,7 +208,7 @@ func TestHandleUserInfo_BadToken(t *testing.T) {
 					Subject("existinguser").
 					Build()
 				require.NoError(t, err)
-				signed, err := jwt.Sign(token, jwt.WithKey(jwa.RS256(), provider.privateKey))
+				signed, err := jwt.Sign(token, jwt.WithKey(jwa.ES384(), provider.privateKey))
 				require.NoError(t, err)
 				return string(signed)
 			},

@@ -12,8 +12,8 @@ non_oidc_userinfo_url: https://auth.example.com/user/info
 firewall_url: http://authn:8082/
 
 # Public half of oidc.private_key_pem from docker/authn-server.yaml:
-#   openssl rsa -in private.pem -pubout
+#   openssl pkey -in private.pem -pubout
 public_key_pem: |
   -----BEGIN PUBLIC KEY-----
-  MIIBI...
+  MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE...
   -----END PUBLIC KEY-----

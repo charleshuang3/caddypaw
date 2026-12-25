@@ -170,14 +170,19 @@ func TestAuthModule_validateJWT_Error(t *testing.T) {
 			},
 		},
 		{
-			name:        "Invalid Signature",
-			issuer:      authModule.authnConfig.Issuer,
-			expiration:  time.Hour,
-			clientID:    "test-client-id",
-			user:        validUser(),
-			modifyToken: func(token string) string { return token + "invalid-signature" },
+			name:       "Invalid Signature",
+			issuer:     authModule.authnConfig.Issuer,
+			expiration: time.Hour,
+			clientID:   "test-client-id",
+			user:       validUser(),
+			modifyToken: func(token string) string {
+				if token[len(token)-1] == 'A' {
+					return token[:len(token)-1] + "B"
+				}
+				return token[:len(token)-1] + "A"
+			},
 			assertErr: func(t *testing.T, err error) {
-				assert.ErrorContains(t, err, "verification error")
+				assert.ErrorContains(t, err, "signature verification failed")
 			},
 		},
 	}
@@ -750,7 +755,12 @@ func TestCheckServerCookies_withAccessToken(t *testing.T) {
 	}
 
 	validTok := genAccessToken(t, a.authnConfig.Issuer, time.Now().Add(time.Minute), a.ClientID, validUser())
-	invalidTok := genAccessToken(t, a.authnConfig.Issuer, time.Now().Add(time.Minute), a.ClientID, validUser()) + "invalid-signature"
+	invalidTok := genAccessToken(t, a.authnConfig.Issuer, time.Now().Add(time.Minute), a.ClientID, validUser())
+	if invalidTok[len(invalidTok)-1] == 'A' {
+		invalidTok = invalidTok[:len(invalidTok)-1] + "B"
+	} else {
+		invalidTok = invalidTok[:len(invalidTok)-1] + "A"
+	}
 
 	tests := []testCase{
 		{
@@ -769,7 +779,7 @@ func TestCheckServerCookies_withAccessToken(t *testing.T) {
 			expectedUser: nil,
 			assertErr: func(t *testing.T, err error) {
 				require.Error(t, err)
-				assert.Contains(t, err.Error(), "verification error")
+				assert.Contains(t, err.Error(), "signature verification failed")
 			},
 		},
 	}

@@ -146,7 +146,7 @@ func genAccessToken(t *testing.T, iss string, exp time.Time, clientID string, us
 	token, err := b.Build()
 	require.NoError(t, err)
 
-	signed, err := jwt.Sign(token, jwt.WithKey(jwa.RS256(), testdata.PrivateKey))
+	signed, err := jwt.Sign(token, jwt.WithKey(jwa.ES384(), testdata.PrivateKey))
 	require.NoError(t, err)
 
 	return string(signed)

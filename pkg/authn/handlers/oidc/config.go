@@ -51,7 +51,7 @@ type OIDCProviderConfig struct {
 	// Title of the OIDC Provider.
 	Title string `yaml:"title"`
 
-	// PrivateKeyPEM is RSA 256 private key in PEM format
+	// PrivateKeyPEM is an ECDSA P-384 (ES384) private key in PEM format
 	PrivateKeyPEM string `yaml:"private_key_pem"`
 
 	// Issuer is the url of this OIDC Provider.

@@ -1,6 +1,6 @@
 // Package testdata provides shared fixtures for the caddypaw plugin tests.
 //
-// The RSA test key pair is owned by pkg/authn/testdata (the JWT signer) and
+// The ECDSA P-384 test key pair is owned by pkg/authn/testdata (the JWT signer) and
 // only re-exported here, so there is a single source of truth for test key
 // material. The authn gateway config is generated from those same values
 // instead of being checked in as a separate YAML file.

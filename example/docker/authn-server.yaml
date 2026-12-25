@@ -20,11 +20,12 @@ db:
 oidc:
   title: CaddyPAW
   issuer: https://auth.example.com/oauth2
-  # RSA 256 private key, generate with: openssl genrsa 2048
+  # ECDSA P-384 (ES384) private key, generate with:
+  #   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out private.pem
   private_key_pem: |
-    -----BEGIN RSA PRIVATE KEY-----
-    MIIEowIBAAK...
-    -----END RSA PRIVATE KEY-----
+    -----BEGIN PRIVATE KEY-----
+    MIG2AgEAMBAGByqGSM49AgEGBSuBBAAiBIGeMIGbAgEBBD...
+    -----END PRIVATE KEY-----
   sso:
     google:
       # Google login is mandatory. Create an OAuth client at

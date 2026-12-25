@@ -48,7 +48,10 @@ func TestGenAccessToken(t *testing.T) {
 	require.NoError(t, err, "Expected no error when generating access token")
 
 	// Verify the token using go-oidc
-	verifier := gooidc.NewVerifier(provider.config.Issuer, keySet, &gooidc.Config{SkipClientIDCheck: true})
+	verifier := gooidc.NewVerifier(provider.config.Issuer, keySet, &gooidc.Config{
+		SkipClientIDCheck:    true,
+		SupportedSigningAlgs: []string{gooidc.ES384},
+	})
 
 	idToken, err := verifier.Verify(ctx, token)
 	require.NoError(t, err, "Expected no error when verifying access token")
@@ -78,7 +81,10 @@ func TestGenRefreshToken(t *testing.T) {
 	// Use coreos/go-oidc to fetch the JWKS
 	ctx := context.Background()
 	keySet := gooidc.NewRemoteKeySet(ctx, ts.URL+"/oauth2/.well-known/jwks.json")
-	verifier := gooidc.NewVerifier(provider.config.Issuer, keySet, &gooidc.Config{SkipClientIDCheck: true})
+	verifier := gooidc.NewVerifier(provider.config.Issuer, keySet, &gooidc.Config{
+		SkipClientIDCheck:    true,
+		SupportedSigningAlgs: []string{gooidc.ES384},
+	})
 
 	user := &models.User{
 		Username: "testuser",
@@ -121,7 +127,10 @@ func TestGenIDToken(t *testing.T) {
 	// Use coreos/go-oidc to fetch the JWKS
 	ctx := context.Background()
 	keySet := gooidc.NewRemoteKeySet(ctx, ts.URL+"/oauth2/.well-known/jwks.json")
-	verifier := gooidc.NewVerifier(provider.config.Issuer, keySet, &gooidc.Config{SkipClientIDCheck: true})
+	verifier := gooidc.NewVerifier(provider.config.Issuer, keySet, &gooidc.Config{
+		SkipClientIDCheck:    true,
+		SupportedSigningAlgs: []string{gooidc.ES384},
+	})
 
 	user := &models.User{
 		Username: "testuser",
@@ -719,7 +728,7 @@ func TestHandleTokenRefreshToken_FirewallReporting(t *testing.T) {
 		Claim("scope", "offline_access").
 		Build()
 	require.NoError(t, err)
-	signed, err := jwt.Sign(expired, jwt.WithKey(jwa.RS256(), provider.privateKey))
+	signed, err := jwt.Sign(expired, jwt.WithKey(jwa.ES384(), provider.privateKey))
 	require.NoError(t, err)
 
 	tokenRequest := func(refreshToken string) *httptest.ResponseRecorder {
@@ -1063,7 +1072,7 @@ func TestHandleTokenRefreshToken_Error(t *testing.T) {
 					Claim("scope", "offline_access").
 					Build()
 				require.NoError(t, err)
-				signed, err := jwt.Sign(token, jwt.WithKey(jwa.RS256(), p.privateKey))
+				signed, err := jwt.Sign(token, jwt.WithKey(jwa.ES384(), p.privateKey))
 				require.NoError(t, err)
 				formData.Set("refresh_token", string(signed)+"1") // make signature invalid
 			},
@@ -1088,7 +1097,7 @@ func TestHandleTokenRefreshToken_Error(t *testing.T) {
 					Claim("scope", "offline_access").
 					Build()
 				require.NoError(t, err)
-				signed, err := jwt.Sign(token, jwt.WithKey(jwa.RS256(), p.privateKey))
+				signed, err := jwt.Sign(token, jwt.WithKey(jwa.ES384(), p.privateKey))
 				require.NoError(t, err)
 				formData.Set("refresh_token", string(signed))
 
@@ -1137,7 +1146,7 @@ func TestHandleTokenRefreshToken_Error(t *testing.T) {
 					Claim("scope", "offline_access").
 					Build()
 				require.NoError(t, err)
-				signed, err := jwt.Sign(token, jwt.WithKey(jwa.RS256(), p.privateKey))
+				signed, err := jwt.Sign(token, jwt.WithKey(jwa.ES384(), p.privateKey))
 				require.NoError(t, err)
 				formData.Set("refresh_token", string(signed))
 
@@ -1170,7 +1179,7 @@ func TestHandleTokenRefreshToken_Error(t *testing.T) {
 					Claim("scope", "offline_access").
 					Build()
 				require.NoError(t, err)
-				signed, err := jwt.Sign(token, jwt.WithKey(jwa.RS256(), p.privateKey))
+				signed, err := jwt.Sign(token, jwt.WithKey(jwa.ES384(), p.privateKey))
 				require.NoError(t, err)
 				formData.Set("refresh_token", string(signed))
 

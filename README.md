@@ -90,7 +90,7 @@ Covered scenarios:
   through `paw_auth` to reach the protected upstream.
 
 The suite reuses the fixtures owned by each package: the GeoLite2 test
-databases from `pkg/firewall/ipgeo/test-data` and the RSA test key pair from
+databases from `pkg/firewall/ipgeo/test-data` and the ECDSA P-384 test key pair from
 `pkg/authn/testdata`.
 
 ## WAF Protection
@@ -416,6 +416,22 @@ go build ./cmd/caddy
 For configuration examples, please refer to the `example/` directory:
 `Caddyfile` and `authn.config.yaml` are templates to adapt by hand, while
 `docker-compose.yaml` is a complete Docker deployment.
+
+Generate an ECDSA P-384 (ES384) key pair for production:
+
+```bash
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out private_key.pem
+openssl pkey -in private_key.pem -pubout -out public_key.pem
+```
+
+### Upgrading from RS256
+
+JWT signing switched from `RS256` to `ES384` (ECDSA P-384). To upgrade:
+
+1. Generate a new P-384 key pair using the commands above.
+2. Update `oidc.private_key_pem` (authn) and `public_key_pem` (gateway) together.
+3. Existing RS256 session cookies and refresh tokens are invalidated; users must sign in again.
+4. Third-party OIDC relying parties that pin `RS256` must enable `ES384`.
 
 ### Docker
 

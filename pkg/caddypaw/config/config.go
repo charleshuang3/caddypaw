@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml"
+	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 )
 
@@ -53,9 +54,18 @@ func LoadFromFile(path string) (*AuthnConfig, error) {
 		return nil, errors.New("firewallURL cannot be empty")
 	}
 
-	_, err = jwk.ParseKey([]byte(res.PublicKeyPEM), jwk.WithPEM(true))
+	pub, err := jwk.ParseKey([]byte(res.PublicKeyPEM), jwk.WithPEM(true))
 	if err != nil {
 		return nil, fmt.Errorf("fail to parse public key: %w", err)
+	}
+
+	ecPub, ok := pub.(jwk.ECDSAPublicKey)
+	if !ok {
+		return nil, fmt.Errorf("public key must be an ECDSA P-384 key, got %T", pub)
+	}
+	crv, ok := ecPub.Crv()
+	if !ok || crv != jwa.P384() {
+		return nil, fmt.Errorf("ECDSA public key must use curve P-384, got %s", crv)
 	}
 
 	return res, nil

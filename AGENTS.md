@@ -36,7 +36,7 @@ Before considering work done, run: `just lint && just build && just test && just
 
 - `pkg/caddypaw/config` holds the gateway-side authn YAML config; `pkg/authn/config` is the server-side config. Do not confuse them.
 - Test fixtures have single owners; never copy them:
-  - RSA test key pair: `pkg/authn/testdata/*.pem` (embedded). `pkg/caddypaw/testdata` re-exports it and generates the gateway YAML via `AuthnYAML(t)`.
+  - ECDSA P-384 test key pair: `pkg/authn/testdata/*.pem` (embedded). `pkg/caddypaw/testdata` re-exports it and generates the gateway YAML via `AuthnYAML(t)`.
   - GeoLite2 test DBs: `pkg/firewall/ipgeo/test-data/` (also used by E2E).
 - `pkg/authn/manualtest` and `pkg/firewall/{opn,pf,gcplog}/manual_test` are manual harnesses requiring real hardware/credentials; they are excluded from normal test runs.
 - Docker: `Dockerfile` (caddy image) and `Dockerfile.authn` both end with a `deploy` stage; `.github/workflows/docker.yml` builds them via a matrix, triggered on push to `main` and manual `workflow_dispatch`.

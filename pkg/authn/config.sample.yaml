@@ -12,10 +12,13 @@ db:
 oidc:
   title: Test Auth Server
   issuer: http://127.0.0.1:8081/oauth2
+  # Generate an ECDSA P-384 (ES384) PKCS#8 private key:
+  #   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out private_key.pem
+  #   openssl pkey -in private_key.pem -pubout -out public_key.pem
   private_key_pem: |
-    -----BEGIN RSA PRIVATE KEY-----
-    MIIEowIBAAK...
-    -----END RSA PRIVATE KEY-----
+    -----BEGIN PRIVATE KEY-----
+    MIG2AgEAMBAGByqGSM49AgEGBSuBBAAi...
+    -----END PRIVATE KEY-----
   sso:
     google:
       client_id: your-google-login-client-id

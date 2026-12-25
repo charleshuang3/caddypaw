@@ -37,7 +37,7 @@ func fakeOIDCServer(t *testing.T, privateKey interface{}, token *tokenInfo) *htt
 			tok, err := builder.Build()
 			require.NoError(t, err)
 
-			signed, err := jwt.Sign(tok, jwt.WithKey(jwa.RS256(), privateKey))
+			signed, err := jwt.Sign(tok, jwt.WithKey(jwa.ES384(), privateKey))
 			require.NoError(t, err)
 
 			tokenResp := struct {

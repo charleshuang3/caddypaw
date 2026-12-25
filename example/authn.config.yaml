@@ -6,5 +6,5 @@ firewall_url: http://firewall_ip:8082/
 
 public_key_pem: |
   -----BEGIN PUBLIC KEY-----
-  MIIBI...
+  MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE...
   -----END PUBLIC KEY-----

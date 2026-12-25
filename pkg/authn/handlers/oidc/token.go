@@ -257,7 +257,7 @@ func (o *OpenIDProvider) handleTokenRefreshToken(c *gin.Context) {
 	}
 
 	// Verify the token, this also check if the token is expired.
-	verifiedToken, err := jwt.Parse([]byte(params.RefreshToken), jwt.WithKey(jwa.RS256(), o.publicKey))
+	verifiedToken, err := jwt.Parse([]byte(params.RefreshToken), jwt.WithKey(jwa.ES384(), o.publicKey))
 	if err != nil {
 		if errors.Is(err, jwt.TokenExpiredError()) {
 			// An expired refresh token is expected (it happens whenever a user
@@ -445,7 +445,7 @@ func (o *OpenIDProvider) genAccessToken(user *models.User, client *models.Client
 		return "", fmt.Errorf("failed to build access token claims: %v", err)
 	}
 
-	signed, err := jwt.Sign(token, jwt.WithKey(jwa.RS256(), o.privateKey))
+	signed, err := jwt.Sign(token, jwt.WithKey(jwa.ES384(), o.privateKey))
 	if err != nil {
 		return "", fmt.Errorf("failed to sign access token: %v", err)
 	}
@@ -470,7 +470,7 @@ func (o *OpenIDProvider) genRefreshToken(user *models.User, client *models.Clien
 		return "", fmt.Errorf("failed to build refresh token claims: %v", err)
 	}
 
-	signed, err := jwt.Sign(token, jwt.WithKey(jwa.RS256(), o.privateKey))
+	signed, err := jwt.Sign(token, jwt.WithKey(jwa.ES384(), o.privateKey))
 	if err != nil {
 		return "", fmt.Errorf("failed to sign refresh token: %v", err)
 	}
@@ -513,7 +513,7 @@ func (o *OpenIDProvider) genIDToken(user *models.User, client *models.Client, sc
 		return "", fmt.Errorf("failed to build id token claims: %v", err)
 	}
 
-	signed, err := jwt.Sign(token, jwt.WithKey(jwa.RS256(), o.privateKey))
+	signed, err := jwt.Sign(token, jwt.WithKey(jwa.ES384(), o.privateKey))
 	if err != nil {
 		return "", fmt.Errorf("failed to sign id token: %v", err)
 	}

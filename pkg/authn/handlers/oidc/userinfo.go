@@ -44,7 +44,7 @@ func (o *OpenIDProvider) handleUserInfo(c *gin.Context) {
 	}
 
 	// Verify signature, expiry and issuer.
-	token, err := jwt.Parse([]byte(accessToken), jwt.WithKey(jwa.RS256(), o.publicKey))
+	token, err := jwt.Parse([]byte(accessToken), jwt.WithKey(jwa.ES384(), o.publicKey))
 	if err != nil {
 		writeUserInfoError(c, "invalid access token")
 		return
