@@ -6,8 +6,6 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/lestrrat-go/jwx/v3/jwa"
-	"github.com/lestrrat-go/jwx/v3/jwt"
 	"gorm.io/gorm"
 
 	"github.com/charleshuang3/caddypaw/pkg/authn/storage"
@@ -44,7 +42,7 @@ func (o *OpenIDProvider) handleUserInfo(c *gin.Context) {
 	}
 
 	// Verify signature, expiry and issuer.
-	token, err := jwt.Parse([]byte(accessToken), jwt.WithKey(jwa.ES384(), o.publicKey))
+	token, err := o.parseToken(accessToken)
 	if err != nil {
 		writeUserInfoError(c, "invalid access token")
 		return

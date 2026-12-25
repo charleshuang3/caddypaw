@@ -54,6 +54,16 @@ type OIDCProviderConfig struct {
 	// PrivateKeyPEM is an ECDSA P-384 (ES384) private key in PEM format
 	PrivateKeyPEM string `yaml:"private_key_pem"`
 
+	// DeprecatedPublicKeyPEMs lists retired signing public keys in PEM format
+	// so refresh tokens signed by them trigger re-login without firewall bans.
+	DeprecatedPublicKeyPEMs []string `yaml:"deprecated_public_key_pems,omitempty"`
+
+	// OldPrivateKeyPEM accepts an old RSA or ECDSA P-384 private key in PEM
+	// format so deployments upgrading signing keys can reuse the existing key
+	// secret. Only its derived public key is used for verification and JWKS;
+	// it is never used for signing and the private scalar is discarded.
+	OldPrivateKeyPEM string `yaml:"old_private_key_pem,omitempty"`
+
 	// Issuer is the url of this OIDC Provider.
 	Issuer string `yaml:"issuer"`
 
@@ -105,6 +115,22 @@ func (c *OIDCProviderConfig) Validate() {
 	}
 	if c.PrivateKeyPEM == "" {
 		logger.Fatal().Msg("OIDCProviderConfig: PrivateKeyPEM is missing")
+	}
+	if _, pub, _, err := parseSigningKey(c.PrivateKeyPEM); err == nil {
+		if _, err := parseAllDeprecatedPublicKeys(pub, c.OldPrivateKeyPEM, c.DeprecatedPublicKeyPEMs); err != nil {
+			logger.Fatal().Err(err).Msg("OIDCProviderConfig: invalid deprecated signing key configuration")
+		}
+	} else {
+		if c.OldPrivateKeyPEM != "" {
+			if _, _, _, err := parseSigningKey(c.OldPrivateKeyPEM); err != nil {
+				logger.Fatal().Err(err).Msg("OIDCProviderConfig: invalid old_private_key_pem")
+			}
+		}
+		for i, pemStr := range c.DeprecatedPublicKeyPEMs {
+			if _, err := parseDeprecatedPublicKey(pemStr); err != nil {
+				logger.Fatal().Err(err).Int("index", i).Msg("OIDCProviderConfig: invalid deprecated_public_key_pems entry")
+			}
+		}
 	}
 	if c.Issuer == "" {
 		logger.Fatal().Msg("OIDCProviderConfig: Issuer is missing")

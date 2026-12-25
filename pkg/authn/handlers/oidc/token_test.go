@@ -2,7 +2,13 @@ package oidc
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +19,7 @@ import (
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
 	"github.com/gin-gonic/gin"
 	"github.com/lestrrat-go/jwx/v3/jwa"
+	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/lestrrat-go/jwx/v3/jwt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -761,6 +768,189 @@ func TestHandleTokenRefreshToken_FirewallReporting(t *testing.T) {
 	assert.Contains(t, reports.reasons[0], "signature")
 }
 
+func TestHandleTokenRefreshToken_DeprecatedKey(t *testing.T) {
+	reports := &firewallReports{}
+	provider, db, router := setupTestProviderForTokenRequest(t, reports.middleware())
+
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	rsaPubDER, err := x509.MarshalPKIXPublicKey(&rsaKey.PublicKey)
+	require.NoError(t, err)
+	rsaPubPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: rsaPubDER}))
+
+	dk, err := parseDeprecatedPublicKey(rsaPubPEM)
+	require.NoError(t, err)
+	provider.deprecatedPublicKeys = []deprecatedPublicKey{dk}
+
+	privJWK, err := jwk.Import(rsaKey)
+	require.NoError(t, err)
+
+	signRSA := func(exp time.Time, scopes string) string {
+		t.Helper()
+		tok, err := jwt.NewBuilder().
+			Issuer(provider.config.Issuer).
+			IssuedAt(time.Now().Add(-time.Hour)).
+			Expiration(exp).
+			Audience([]string{"existing-client"}).
+			Subject("existinguser").
+			Claim("scope", scopes).
+			Build()
+		require.NoError(t, err)
+		signed, err := jwt.Sign(tok, jwt.WithKey(jwa.RS256(), privJWK))
+		require.NoError(t, err)
+		return string(signed)
+	}
+
+	assertES384 := func(t *testing.T, raw string) {
+		t.Helper()
+		_, err := jwt.Parse([]byte(raw), jwt.WithKey(jwa.ES384(), provider.publicKey))
+		require.NoError(t, err)
+	}
+
+	tokenRequest := func(refreshToken string) *httptest.ResponseRecorder {
+		t.Helper()
+		formData := url.Values{
+			"grant_type":    {"refresh_token"},
+			"refresh_token": {refreshToken},
+			"client_id":     {"existing-client"},
+			"client_secret": {"correct-secret"},
+		}
+		req, err := http.NewRequest(http.MethodPost, "/oauth2/token", strings.NewReader(formData.Encode()))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	t.Run("unexpired deprecated RS256 refresh token silently rotates to ES384", func(t *testing.T) {
+		reports.reasons = nil
+		oldTok := signRSA(time.Now().Add(time.Hour), "openid profile offline_access")
+		sign := strings.Split(oldTok, ".")[2]
+		require.NoError(t, storage.AddRefreshToken(db, &models.RefreshToken{
+			Sign:      sign,
+			UserID:    1,
+			ExpiresAt: time.Now().Add(time.Hour),
+		}))
+
+		rec := tokenRequest(oldTok)
+		require.Equal(t, http.StatusOK, rec.Code, "Body: %s", rec.Body.String())
+		assert.Empty(t, reports.reasons)
+
+		var resp handleTokenResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assertES384(t, resp.AccessToken)
+		assertES384(t, resp.IDToken)
+		assertES384(t, resp.RefreshToken)
+	})
+
+	t.Run("expired deprecated RS256 refresh token returns 401 without firewall report", func(t *testing.T) {
+		reports.reasons = nil
+		rec := tokenRequest(signRSA(time.Now().Add(-time.Hour), "offline_access"))
+		require.Equal(t, http.StatusUnauthorized, rec.Code, "Body: %s", rec.Body.String())
+		assertTokenError(t, rec, "invalid_grant")
+		assert.Empty(t, reports.reasons)
+	})
+
+	t.Run("tampered RS256 refresh token still returns 400 and reports to firewall", func(t *testing.T) {
+		reports.reasons = nil
+		tok := signRSA(time.Now().Add(time.Hour), "offline_access")
+		// Mutate a non-trailing character in the signature (the final base64url
+		// character of a 256-byte RSA signature carries unused padding bits).
+		idx := len(tok) - 10
+		if tok[idx] == 'A' {
+			tok = tok[:idx] + "B" + tok[idx+1:]
+		} else {
+			tok = tok[:idx] + "A" + tok[idx+1:]
+		}
+		rec := tokenRequest(tok)
+		require.Equal(t, http.StatusBadRequest, rec.Code, "Body: %s", rec.Body.String())
+		assertTokenError(t, rec, "invalid_grant")
+		require.Len(t, reports.reasons, 1)
+		assert.Contains(t, reports.reasons[0], "signature")
+	})
+
+	t.Run("unexpired deprecated ES384 P-384 refresh token silently rotates to active ES384", func(t *testing.T) {
+		reports.reasons = nil
+		oldECKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+		require.NoError(t, err)
+		oldECDER, err := x509.MarshalPKIXPublicKey(&oldECKey.PublicKey)
+		require.NoError(t, err)
+		oldECPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: oldECDER}))
+
+		oldDK, err := parseDeprecatedPublicKey(oldECPEM)
+		require.NoError(t, err)
+		prevKeys := provider.deprecatedPublicKeys
+		provider.deprecatedPublicKeys = []deprecatedPublicKey{oldDK}
+		defer func() { provider.deprecatedPublicKeys = prevKeys }()
+
+		oldPrivJWK, err := jwk.Import(oldECKey)
+		require.NoError(t, err)
+		tok, err := jwt.NewBuilder().
+			Issuer(provider.config.Issuer).
+			IssuedAt(time.Now().Add(-time.Hour)).
+			Expiration(time.Now().Add(time.Hour)).
+			Audience([]string{"existing-client"}).
+			Subject("existinguser").
+			Claim("scope", "openid profile offline_access").
+			Build()
+		require.NoError(t, err)
+		signed, err := jwt.Sign(tok, jwt.WithKey(jwa.ES384(), oldPrivJWK))
+		require.NoError(t, err)
+		oldTok := string(signed)
+
+		sign := strings.Split(oldTok, ".")[2]
+		require.NoError(t, storage.AddRefreshToken(db, &models.RefreshToken{
+			Sign:      sign,
+			UserID:    1,
+			ExpiresAt: time.Now().Add(time.Hour),
+		}))
+
+		rec := tokenRequest(oldTok)
+		require.Equal(t, http.StatusOK, rec.Code, "Body: %s", rec.Body.String())
+		assert.Empty(t, reports.reasons)
+
+		var resp handleTokenResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assertES384(t, resp.AccessToken)
+		assertES384(t, resp.IDToken)
+		assertES384(t, resp.RefreshToken)
+	})
+
+	t.Run("unexpired RS256 refresh token via OldPrivateKeyPEM rotates to ES384", func(t *testing.T) {
+		reports.reasons = nil
+		rsaPrivDER, err := x509.MarshalPKCS8PrivateKey(rsaKey)
+		require.NoError(t, err)
+		rsaPrivPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: rsaPrivDER}))
+
+		cfg := *provider.config
+		cfg.OldPrivateKeyPEM = rsaPrivPEM
+		newProvider := NewOpenIDProvider(&cfg, db)
+		prevKeys := provider.deprecatedPublicKeys
+		provider.deprecatedPublicKeys = newProvider.deprecatedPublicKeys
+		defer func() { provider.deprecatedPublicKeys = prevKeys }()
+
+		oldTok := signRSA(time.Now().Add(2*time.Hour), "openid profile offline_access")
+		sign := strings.Split(oldTok, ".")[2]
+		require.NoError(t, storage.AddRefreshToken(db, &models.RefreshToken{
+			Sign:      sign,
+			UserID:    1,
+			ExpiresAt: time.Now().Add(2 * time.Hour),
+		}))
+
+		rec := tokenRequest(oldTok)
+		require.Equal(t, http.StatusOK, rec.Code, "Body: %s", rec.Body.String())
+		assert.Empty(t, reports.reasons)
+
+		var resp handleTokenResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assertES384(t, resp.AccessToken)
+		assertES384(t, resp.IDToken)
+		assertES384(t, resp.RefreshToken)
+	})
+}
+
 func TestHandleTokenRefreshToken_Success(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -1403,4 +1593,90 @@ func TestHandleTokenRefreshToken_ReuseGracePeriod(t *testing.T) {
 	old := time.Now().Add(-2 * time.Minute)
 	require.NoError(t, db.Model(&models.RefreshToken{}).Where("sign = ?", sign).Update("used_at", old).Error)
 	assert.Equal(t, http.StatusBadRequest, refresh(token).Code)
+}
+
+func TestOpenIDProvider_RSACompatibility(t *testing.T) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKCS8PrivateKey(rsaKey)
+	require.NoError(t, err)
+	rsaPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+
+	db, err := gormw.Open(&gormw.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.Migrate())
+
+	user := models.User{
+		Username: "rsauser",
+		Name:     "RSA User",
+		Email:    "rsa@example.com",
+		Roles:    "user",
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	client := models.Client{
+		ClientID:        "rsa-client",
+		Secret:          "rsa-secret",
+		AccessTokenTTL:  600,
+		RefreshTokenTTL: 24 * 3600,
+	}
+	require.NoError(t, db.Create(&client).Error)
+
+	cfg := &OIDCProviderConfig{
+		Title:         "RSA Test Provider",
+		PrivateKeyPEM: rsaPEM,
+		Issuer:        "http://localhost:8080/oauth2",
+	}
+	provider := NewOpenIDProvider(cfg, db)
+	assert.Equal(t, jwa.RS256(), provider.signingAlg)
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	provider.RegisterHandlers(router.Group("/"))
+
+	// Discovery advertises RS256.
+	wkReq := httptest.NewRequest(http.MethodGet, "/oauth2/.well-known/openid-configuration", nil)
+	wkRec := httptest.NewRecorder()
+	router.ServeHTTP(wkRec, wkReq)
+	require.Equal(t, http.StatusOK, wkRec.Code)
+	var wk wellKnownConfigResponse
+	require.NoError(t, json.Unmarshal(wkRec.Body.Bytes(), &wk))
+	assert.Equal(t, []string{"RS256"}, wk.IDTokenSigningAlgValuesSupported)
+
+	// Tokens are signed with RS256 and verified on both userinfo and refresh.
+	tokens, err := provider.genAllTokens(&user, &client, []string{"openid", "profile", "email", "offline_access"}, "")
+	require.NoError(t, err)
+
+	// Verify userinfo accepts the RS256 access token.
+	uiReq := httptest.NewRequest(http.MethodGet, "/oauth2/userinfo", nil)
+	uiReq.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
+	uiRec := httptest.NewRecorder()
+	router.ServeHTTP(uiRec, uiReq)
+	require.Equal(t, http.StatusOK, uiRec.Code, uiRec.Body.String())
+
+	// Verify refresh endpoint accepts the RS256 refresh token.
+	formData := url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {tokens.RefreshToken},
+		"client_id":     {client.ClientID},
+		"client_secret": {client.Secret},
+	}
+	refReq := httptest.NewRequest(http.MethodPost, "/oauth2/token", strings.NewReader(formData.Encode()))
+	refReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	refRec := httptest.NewRecorder()
+	router.ServeHTTP(refRec, refReq)
+	require.Equal(t, http.StatusOK, refRec.Code, refRec.Body.String())
+
+	// Confirm the issued ID token verifies against RS256 via JWKS.
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+	ctx := context.Background()
+	keySet := gooidc.NewRemoteKeySet(ctx, ts.URL+"/oauth2/.well-known/jwks.json")
+	verifier := gooidc.NewVerifier(provider.config.Issuer, keySet, &gooidc.Config{
+		SkipClientIDCheck:    true,
+		SupportedSigningAlgs: []string{gooidc.RS256},
+	})
+	idTok, err := verifier.Verify(ctx, tokens.IDToken)
+	require.NoError(t, err)
+	assert.Equal(t, user.Username, idTok.Subject)
 }

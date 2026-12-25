@@ -84,6 +84,7 @@ func (c *Config) applyEnvOverrides() error {
 		dst        *string
 	}{
 		{"OIDC_PRIVATE_KEY_PEM", "OIDC_PRIVATE_KEY_PEM_FILE", &c.OIDC.PrivateKeyPEM},
+		{"OIDC_OLD_PRIVATE_KEY_PEM", "OIDC_OLD_PRIVATE_KEY_PEM_FILE", &c.OIDC.OldPrivateKeyPEM},
 		{"OIDC_SSO_GOOGLE_CLIENT_SECRET", "OIDC_SSO_GOOGLE_CLIENT_SECRET_FILE", &c.OIDC.SSO.Google.ClientSecret},
 		{"DB_DSN", "DB_DSN_FILE", &c.DB.DSN},
 		{"FIREWALL_PROVIDER_USER", "FIREWALL_PROVIDER_USER_FILE", &c.Firewall.ProviderUser},

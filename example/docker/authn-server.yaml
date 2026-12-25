@@ -26,6 +26,15 @@ oidc:
     -----BEGIN PRIVATE KEY-----
     MIG2AgEAMBAGByqGSM49AgEGBSuBBAAiBIGeMIGbAgEBBD...
     -----END PRIVATE KEY-----
+  # Optional list of retired signing public keys (PEM) for zero-downtime key
+  # rotation. Exposed in JWKS and accepted for verification until removed;
+  # refreshing with a deprecated-key refresh token silently issues new ES384
+  # tokens. Remove entries once old sessions have rotated.
+  # deprecated_public_key_pems:
+  #   - |
+  #     -----BEGIN PUBLIC KEY-----
+  #     MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A...
+  #     -----END PUBLIC KEY-----
   sso:
     google:
       # Google login is mandatory. Create an OAuth client at

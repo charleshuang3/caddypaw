@@ -7,6 +7,7 @@ import (
 	"github.com/caddyserver/caddy/v2/caddyconfig"
 	"github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
 	"github.com/caddyserver/caddy/v2/caddyconfig/httpcaddyfile"
+	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"go.uber.org/zap"
 
@@ -27,8 +28,10 @@ func init() {
 type globalOptionModule struct {
 	AuthnConfig *config.AuthnConfig `json:"authn_yaml_file"`
 
-	publicKey jwk.Key
-	logger    *zap.Logger
+	publicKey            jwk.Key
+	publicKeyAlg         jwa.SignatureAlgorithm
+	deprecatedPublicKeys []config.DeprecatedPublicKey
+	logger               *zap.Logger
 }
 
 // Start implements caddy.App.
@@ -58,7 +61,20 @@ func (g *globalOptionModule) Provision(ctx caddy.Context) error {
 		return fmt.Errorf("authn_yaml_file is not configured")
 	}
 
-	g.publicKey = g.AuthnConfig.GetPublicKey()
+	pubKey, pubAlg, err := g.AuthnConfig.GetPublicKeyAndAlg()
+	if err != nil {
+		return fmt.Errorf("failed to load public key: %w", err)
+	}
+	if pubAlg == jwa.RS256() {
+		g.logger.Warn("authn public_key_pem is RSA (RS256, deprecated); rotate to an ECDSA P-384 key for ES384")
+	}
+	g.publicKey = pubKey
+	g.publicKeyAlg = pubAlg
+	deprecatedKeys, err := g.AuthnConfig.GetDeprecatedPublicKeys()
+	if err != nil {
+		return fmt.Errorf("failed to load deprecated public keys: %w", err)
+	}
+	g.deprecatedPublicKeys = deprecatedKeys
 
 	return nil
 }

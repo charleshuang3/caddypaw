@@ -426,11 +426,30 @@ openssl pkey -in private_key.pem -pubout -out public_key.pem
 
 ### Upgrading from RS256
 
-JWT signing switched from `RS256` to `ES384` (ECDSA P-384). To upgrade:
+JWT signing switched from `RS256` to `ES384` (ECDSA P-384). Existing RSA
+configs remain supported with a deprecation warning, allowing a zero-downtime
+two-step rollout:
 
-1. Generate a new P-384 key pair using the commands above.
-2. Update `oidc.private_key_pem` (authn) and `public_key_pem` (gateway) together.
-3. Existing RS256 session cookies and refresh tokens are invalidated; users must sign in again.
+1. Deploy the new `authn` and `caddy` images with your existing RSA config.
+   Both services continue signing and verifying `RS256` tokens and log a
+   deprecation warning at startup.
+2. Generate a new ECDSA P-384 key pair using the commands above, switch
+   `oidc.private_key_pem` (authn) and `public_key_pem` (gateway) to the P-384
+   keys, and place the old RSA public key PEM in `deprecated_public_key_pems`
+   on both `authn` (`oidc.deprecated_public_key_pems`) and the gateway
+   (`deprecated_public_key_pems`). On `authn`, you can alternatively set
+   `oidc.old_private_key_pem` (or env vars `OIDC_OLD_PRIVATE_KEY_PEM` /
+   `OIDC_OLD_PRIVATE_KEY_PEM_FILE`) to reuse the existing private key secret;
+   only its derived public key is kept for verification and JWKS (the private
+   scalar is discarded and never used for signing). While configured, both
+   services continue to accept valid tokens signed by the retired key, `authn`
+   publishes it alongside the active key in `/.well-known/jwks.json` (and lists
+   its algorithm in `id_token_signing_alg_values_supported`), and clients
+   refreshing with an old refresh token silently receive new `ES384` tokens —
+   no forced re-login and no firewall bans.
+3. Once old refresh tokens have cycled out (after the refresh token TTL has
+   passed), remove the entry from `deprecated_public_key_pems` (and unset
+   `oidc.old_private_key_pem` / `OIDC_OLD_PRIVATE_KEY_PEM*` if used).
 4. Third-party OIDC relying parties that pin `RS256` must enable `ES384`.
 
 ### Docker

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/goccy/go-yaml"
@@ -11,6 +12,7 @@ import (
 	"github.com/charleshuang3/caddypaw/pkg/authn/gormw"
 	middleware "github.com/charleshuang3/caddypaw/pkg/authn/handlers/firewall"
 	"github.com/charleshuang3/caddypaw/pkg/authn/handlers/oidc"
+	"github.com/charleshuang3/caddypaw/pkg/authn/testdata"
 )
 
 func TestLoadConfigSuccess(t *testing.T) {
@@ -148,6 +150,8 @@ func TestLoadConfigSecretFileOverrides(t *testing.T) {
 	}
 
 	t.Setenv("OIDC_PRIVATE_KEY_PEM_FILE", writeSecret("private_key.pem", "\n  "+multilinePEM+"\n\n"))
+	oldKeyPEM := strings.TrimSpace(testdata.PrivateKeyPEM)
+	t.Setenv("OIDC_OLD_PRIVATE_KEY_PEM_FILE", writeSecret("old_private_key.pem", "\n  "+oldKeyPEM+"\n\n"))
 	t.Setenv("OIDC_SSO_GOOGLE_CLIENT_SECRET_FILE", writeSecret("google_secret", "  google-secret-value\n"))
 	t.Setenv("DB_DSN_FILE", writeSecret("db_dsn", "postgres://user:pass@db:5432/app\n"))
 	t.Setenv("FIREWALL_PROVIDER_USER_FILE", writeSecret("fw_user", "fw-admin\r\n"))
@@ -185,6 +189,7 @@ func TestLoadConfigSecretFileOverrides(t *testing.T) {
 
 	loaded := LoadConfig(tmpConfigFile)
 	assert.Equal(t, multilinePEM, loaded.OIDC.PrivateKeyPEM)
+	assert.Equal(t, oldKeyPEM, loaded.OIDC.OldPrivateKeyPEM)
 	assert.Equal(t, "google-secret-value", loaded.OIDC.SSO.Google.ClientSecret)
 	assert.Equal(t, "postgres://user:pass@db:5432/app", loaded.DB.DSN)
 	assert.Equal(t, "fw-admin", loaded.Firewall.ProviderUser)
@@ -196,6 +201,8 @@ func TestApplyEnvOverridesDirectPrecedenceAndErrors(t *testing.T) {
 		cfg := &Config{}
 		t.Setenv("OIDC_PRIVATE_KEY_PEM", "  direct-key\n")
 		t.Setenv("OIDC_PRIVATE_KEY_PEM_FILE", "/nonexistent/path/to/key.pem")
+		t.Setenv("OIDC_OLD_PRIVATE_KEY_PEM", "  direct-old-key\n")
+		t.Setenv("OIDC_OLD_PRIVATE_KEY_PEM_FILE", "/nonexistent/path/to/old-key.pem")
 		t.Setenv("OIDC_SSO_GOOGLE_CLIENT_SECRET", "direct-secret")
 		t.Setenv("OIDC_SSO_GOOGLE_CLIENT_SECRET_FILE", "/nonexistent/path/to/secret")
 		t.Setenv("DB_DSN", "direct-dsn")
@@ -207,6 +214,7 @@ func TestApplyEnvOverridesDirectPrecedenceAndErrors(t *testing.T) {
 
 		assert.NoError(t, cfg.applyEnvOverrides())
 		assert.Equal(t, "direct-key", cfg.OIDC.PrivateKeyPEM)
+		assert.Equal(t, "direct-old-key", cfg.OIDC.OldPrivateKeyPEM)
 		assert.Equal(t, "direct-secret", cfg.OIDC.SSO.Google.ClientSecret)
 		assert.Equal(t, "direct-dsn", cfg.DB.DSN)
 		assert.Equal(t, "direct-user", cfg.Firewall.ProviderUser)

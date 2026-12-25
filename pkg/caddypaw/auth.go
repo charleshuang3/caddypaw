@@ -13,6 +13,7 @@ import (
 	"github.com/caddyserver/caddy/v2/caddyconfig/httpcaddyfile"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 	"github.com/dgraph-io/ristretto/v2"
+	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -75,8 +76,10 @@ type authModule struct {
 	WAFConfig    *waf.Config   `json:"waf,omitempty"`
 
 	// from paw_global_option
-	authnConfig *config.AuthnConfig
-	publicKey   jwk.Key
+	authnConfig          *config.AuthnConfig
+	publicKey            jwk.Key
+	publicKeyAlg         jwa.SignatureAlgorithm
+	deprecatedPublicKeys []config.DeprecatedPublicKey
 
 	oauth2Config *oauth2.Config
 
@@ -137,6 +140,8 @@ func (a *authModule) Provision(ctx caddy.Context) error {
 
 	a.authnConfig = gOption.AuthnConfig
 	a.publicKey = gOption.publicKey
+	a.publicKeyAlg = gOption.publicKeyAlg
+	a.deprecatedPublicKeys = gOption.deprecatedPublicKeys
 
 	var firewallURL string
 	if a.authnConfig != nil {

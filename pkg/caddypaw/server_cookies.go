@@ -10,10 +10,11 @@ import (
 
 	"bitbucket.org/creachadair/stringset"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
-	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwt"
 	"go.uber.org/zap"
 	"golang.org/x/oauth2"
+
+	"github.com/charleshuang3/caddypaw/pkg/caddypaw/config"
 )
 
 const (
@@ -150,8 +151,8 @@ func (a *authModule) handleDefaultCallback(w http.ResponseWriter, r *http.Reques
 
 // validateJWT verify the jwt token and return claims, any error except expiried should consider is a hack.
 func (a *authModule) validateJWT(tok string) (*userInfo, error) {
-	// jwt.Parse verify the signature, and check if the token is expired
-	parsed, err := jwt.Parse([]byte(tok), jwt.WithKey(jwa.ES384(), a.publicKey))
+	// ParseTokenWithFallback verifies the signature and checks if the token is expired.
+	parsed, err := config.ParseTokenWithFallback(tok, a.publicKey, a.publicKeyAlg, a.deprecatedPublicKeys)
 	if err != nil {
 		return nil, err
 	}

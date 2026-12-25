@@ -8,3 +8,12 @@ public_key_pem: |
   -----BEGIN PUBLIC KEY-----
   MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE...
   -----END PUBLIC KEY-----
+
+# Optional list of retired signing public keys (PEM) for zero-downtime key
+# rotation. Accepted for verifying existing tokens while old sessions silently
+# rotate to the active ES384 key. Remove entries once old sessions have rotated.
+# deprecated_public_key_pems:
+#   - |
+#     -----BEGIN PUBLIC KEY-----
+#     MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A...
+#     -----END PUBLIC KEY-----

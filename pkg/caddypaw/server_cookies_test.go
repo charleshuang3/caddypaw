@@ -1,6 +1,12 @@
 package caddypaw
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +17,8 @@ import (
 	"time"
 
 	"bitbucket.org/creachadair/stringset"
+	"github.com/lestrrat-go/jwx/v3/jwa"
+	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/lestrrat-go/jwx/v3/jwt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -806,4 +814,213 @@ func TestCheckServerCookies_withAccessToken(t *testing.T) {
 			tc.assertErr(t, err)
 		})
 	}
+}
+
+func TestCheckServerCookies_DeprecatedPublicKey(t *testing.T) {
+	_, testServer := setupMockAuthnServer(t)
+	a := newAuthModule(t, testServer, authTypeServerCookies)
+
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	rsaPubDER, err := x509.MarshalPKIXPublicKey(&rsaKey.PublicKey)
+	require.NoError(t, err)
+	rsaPubPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: rsaPubDER}))
+
+	dk, err := config.ParseDeprecatedPublicKey(rsaPubPEM)
+	require.NoError(t, err)
+	a.deprecatedPublicKeys = []config.DeprecatedPublicKey{dk}
+
+	privJWK, err := jwk.Import(rsaKey)
+	require.NoError(t, err)
+
+	signRSA := func(issuer, audience string, exp time.Time) string {
+		t.Helper()
+		tok, err := jwt.NewBuilder().
+			Issuer(issuer).
+			IssuedAt(time.Now().Add(-time.Hour)).
+			Expiration(exp).
+			Audience([]string{audience}).
+			Subject("testuser").
+			Claim("name", "Test User").
+			Claim("roles", "admin").
+			Claim("email", "test@example.com").
+			Claim("picture", "http://example.com/pic.jpg").
+			Build()
+		require.NoError(t, err)
+		signed, err := jwt.Sign(tok, jwt.WithKey(jwa.RS256(), privJWK))
+		require.NoError(t, err)
+		return string(signed)
+	}
+
+	t.Run("unexpired deprecated RS256 token is accepted with user claims and no violation", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+		req.AddCookie(&http.Cookie{Name: cookieKeyAccessToken, Value: signRSA(a.authnConfig.Issuer, a.ClientID, time.Now().Add(time.Hour))})
+		v := &violations{}
+
+		code, user, err := a.checkServerCookies(w, req, v)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusOK, code)
+		require.NotNil(t, user)
+		assert.Equal(t, "testuser", user.Username)
+		assert.Equal(t, "Test User", user.Name)
+		assert.Equal(t, "admin", user.Roles)
+		assert.Equal(t, "test@example.com", user.Email)
+		assert.Equal(t, "http://example.com/pic.jpg", user.Picture)
+		assert.Empty(t, v.authReason)
+	})
+
+	t.Run("expired deprecated RS256 token triggers refresh redirect without violation", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+		req.AddCookie(&http.Cookie{Name: cookieKeyAccessToken, Value: signRSA(a.authnConfig.Issuer, a.ClientID, time.Now().Add(-time.Hour))})
+		v := &violations{}
+
+		code, user, err := a.checkServerCookies(w, req, v)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusFound, code)
+		assert.Nil(t, user)
+		assert.Contains(t, w.Header().Get("Location"), "/oauth2/authorize")
+		assert.Empty(t, v.authReason)
+	})
+
+	t.Run("tampered RS256 token still returns 401 and records violation", func(t *testing.T) {
+		tok := signRSA(a.authnConfig.Issuer, a.ClientID, time.Now().Add(time.Hour))
+		// Mutate a non-trailing character in the signature (the final base64url
+		// character of a 256-byte RSA signature carries unused padding bits).
+		idx := len(tok) - 10
+		if tok[idx] == 'A' {
+			tok = tok[:idx] + "B" + tok[idx+1:]
+		} else {
+			tok = tok[:idx] + "A" + tok[idx+1:]
+		}
+
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+		req.AddCookie(&http.Cookie{Name: cookieKeyAccessToken, Value: tok})
+		v := &violations{}
+
+		code, user, err := a.checkServerCookies(w, req, v)
+		require.Error(t, err)
+		assert.Equal(t, http.StatusUnauthorized, code)
+		assert.Nil(t, user)
+		assert.NotEmpty(t, v.authReason)
+	})
+
+	t.Run("deprecated token with wrong issuer still returns 401 and records violation", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+		req.AddCookie(&http.Cookie{Name: cookieKeyAccessToken, Value: signRSA("https://evil.example.com/oauth2", a.ClientID, time.Now().Add(time.Hour))})
+		v := &violations{}
+
+		code, user, err := a.checkServerCookies(w, req, v)
+		require.Error(t, err)
+		assert.Equal(t, http.StatusUnauthorized, code)
+		assert.Nil(t, user)
+		assert.NotEmpty(t, v.authReason)
+	})
+
+	t.Run("deprecated token with wrong audience still returns 401 and records violation", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+		req.AddCookie(&http.Cookie{Name: cookieKeyAccessToken, Value: signRSA(a.authnConfig.Issuer, "other-client", time.Now().Add(time.Hour))})
+		v := &violations{}
+
+		code, user, err := a.checkServerCookies(w, req, v)
+		require.Error(t, err)
+		assert.Equal(t, http.StatusUnauthorized, code)
+		assert.Nil(t, user)
+		assert.NotEmpty(t, v.authReason)
+	})
+
+	t.Run("unexpired deprecated ES384 P-384 token is accepted with user claims and no violation", func(t *testing.T) {
+		oldECKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+		require.NoError(t, err)
+		oldECDER, err := x509.MarshalPKIXPublicKey(&oldECKey.PublicKey)
+		require.NoError(t, err)
+		oldECPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: oldECDER}))
+
+		oldDK, err := config.ParseDeprecatedPublicKey(oldECPEM)
+		require.NoError(t, err)
+		prevKeys := a.deprecatedPublicKeys
+		a.deprecatedPublicKeys = []config.DeprecatedPublicKey{oldDK}
+		defer func() { a.deprecatedPublicKeys = prevKeys }()
+
+		oldPrivJWK, err := jwk.Import(oldECKey)
+		require.NoError(t, err)
+		tok, err := jwt.NewBuilder().
+			Issuer(a.authnConfig.Issuer).
+			IssuedAt(time.Now().Add(-time.Hour)).
+			Expiration(time.Now().Add(time.Hour)).
+			Audience([]string{a.ClientID}).
+			Subject("testuser").
+			Claim("name", "Test User").
+			Claim("roles", "admin").
+			Claim("email", "test@example.com").
+			Claim("picture", "http://example.com/pic.jpg").
+			Build()
+		require.NoError(t, err)
+		signed, err := jwt.Sign(tok, jwt.WithKey(jwa.ES384(), oldPrivJWK))
+		require.NoError(t, err)
+
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+		req.AddCookie(&http.Cookie{Name: cookieKeyAccessToken, Value: string(signed)})
+		v := &violations{}
+
+		code, user, err := a.checkServerCookies(w, req, v)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusOK, code)
+		require.NotNil(t, user)
+		assert.Equal(t, "testuser", user.Username)
+		assert.Equal(t, "Test User", user.Name)
+		assert.Equal(t, "admin", user.Roles)
+		assert.Empty(t, v.authReason)
+	})
+}
+
+func TestCheckServerCookies_RSAActiveKey(t *testing.T) {
+	_, testServer := setupMockAuthnServer(t)
+	a := newAuthModule(t, testServer, authTypeServerCookies)
+
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	privJWK, err := jwk.Import(rsaKey)
+	require.NoError(t, err)
+	pubJWK, err := privJWK.PublicKey()
+	require.NoError(t, err)
+
+	a.publicKey = pubJWK
+	a.publicKeyAlg = jwa.RS256()
+
+	tok, err := jwt.NewBuilder().
+		Issuer(a.authnConfig.Issuer).
+		IssuedAt(time.Now().Add(-time.Hour)).
+		Expiration(time.Now().Add(time.Hour)).
+		Audience([]string{a.ClientID}).
+		Subject("testuser").
+		Claim("name", "Test User").
+		Claim("roles", "admin").
+		Claim("email", "test@example.com").
+		Claim("picture", "http://example.com/pic.jpg").
+		Build()
+	require.NoError(t, err)
+	signed, err := jwt.Sign(tok, jwt.WithKey(jwa.RS256(), privJWK))
+	require.NoError(t, err)
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+	req.AddCookie(&http.Cookie{Name: cookieKeyAccessToken, Value: string(signed)})
+	v := &violations{}
+
+	code, user, err := a.checkServerCookies(w, req, v)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, code)
+	require.NotNil(t, user)
+	assert.Equal(t, "testuser", user.Username)
+	assert.Equal(t, "Test User", user.Name)
+	assert.Equal(t, "admin", user.Roles)
+	assert.Equal(t, "test@example.com", user.Email)
+	assert.Equal(t, "http://example.com/pic.jpg", user.Picture)
+	assert.Empty(t, v.authReason)
 }
